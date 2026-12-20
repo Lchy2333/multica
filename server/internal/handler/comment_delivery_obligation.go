@@ -300,7 +300,7 @@ func (h *Handler) dispatchClaimedCommentDelivery(ctx context.Context, obligation
 	case err != nil || target.ArchivedAt.Valid:
 		// A removed or archived target cannot run this input later either.
 		reason = ReasonTargetUnavailable
-	case !target.RuntimeID.Valid:
+	case !target.RuntimeID.Valid && target.RuntimeBindingMode != service.RuntimeBindingCaller:
 		reason = ReasonAgentRuntimeRequired
 	default:
 		reader, reads := h.commentDeliveryReader()

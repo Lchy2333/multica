@@ -4269,7 +4269,7 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 			// mount may still resolve it); only the per-cwd session is
 			// runtime-gated.
 			if src, err := h.Queries.GetAgentTask(r.Context(), task.RerunOfTaskID); err == nil && rerunSourceMatchesTaskScope(*task, src) {
-				if src.WorkDir.Valid {
+				if src.WorkDir.Valid && (agent.RuntimeBindingMode != service.RuntimeBindingCaller || src.RuntimeID == task.RuntimeID) {
 					resp.PriorWorkDir = src.WorkDir.String
 				}
 				sourceSessionRetired := src.SessionID.Valid &&
@@ -4327,7 +4327,7 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 					// nothing about delivery (MUL-7344).
 					resumeAnchor = newResumedRunAnchor(prior.Status, prior.StartedAt, prior.IssueSnapshot)
 				}
-				if prior.WorkDir.Valid {
+				if prior.WorkDir.Valid && (agent.RuntimeBindingMode != service.RuntimeBindingCaller || prior.RuntimeID == task.RuntimeID) {
 					resp.PriorWorkDir = prior.WorkDir.String
 				}
 			}

@@ -984,7 +984,7 @@ WHERE id = (
             AND (
                 (a.runtime_binding_mode = 'fixed' AND a.runtime_id = atq.runtime_id)
                 OR (a.runtime_binding_mode = 'caller' AND a.archived_at IS NULL
-                    AND atq.chat_session_id IS NOT NULL AND atq.autopilot_run_id IS NULL
+                    AND (atq.chat_session_id IS NOT NULL OR atq.issue_id IS NOT NULL) AND atq.autopilot_run_id IS NULL
                     AND r.workspace_id = a.workspace_id AND r.runtime_mode = 'local'
                     AND r.owner_id = atq.originator_user_id AND r.provider = a.runtime_provider)
             )
@@ -1177,7 +1177,7 @@ WHERE id = (
                     )
                 )
                 OR (a.runtime_binding_mode = 'caller' AND a.archived_at IS NULL
-                    AND atq.chat_session_id IS NOT NULL AND atq.autopilot_run_id IS NULL
+                    AND (atq.chat_session_id IS NOT NULL OR atq.issue_id IS NOT NULL) AND atq.autopilot_run_id IS NULL
                     AND r.workspace_id = a.workspace_id AND r.runtime_mode = 'local'
                     AND r.owner_id = atq.originator_user_id AND r.provider = a.runtime_provider)
             )
@@ -1235,7 +1235,7 @@ WITH candidates AS MATERIALIZED (
                     )
                 )
                 OR (a.runtime_binding_mode = 'caller' AND a.archived_at IS NULL
-                    AND atq.chat_session_id IS NOT NULL AND atq.autopilot_run_id IS NULL
+                    AND (atq.chat_session_id IS NOT NULL OR atq.issue_id IS NOT NULL) AND atq.autopilot_run_id IS NULL
                     AND r.workspace_id = a.workspace_id AND r.runtime_mode = 'local'
                     AND r.owner_id = atq.originator_user_id AND r.provider = a.runtime_provider)
             )
@@ -1293,7 +1293,7 @@ WITH candidates AS MATERIALIZED (
                     )
                 )
                 OR (a.runtime_binding_mode = 'caller' AND a.archived_at IS NULL
-                    AND atq.chat_session_id IS NOT NULL AND atq.autopilot_run_id IS NULL
+                    AND (atq.chat_session_id IS NOT NULL OR atq.issue_id IS NOT NULL) AND atq.autopilot_run_id IS NULL
                     AND r.workspace_id = a.workspace_id AND r.runtime_mode = 'local'
                     AND r.owner_id = atq.originator_user_id AND r.provider = a.runtime_provider)
             )
@@ -2220,6 +2220,10 @@ WHERE EXISTS (
     SELECT t.id FROM agent_task_queue t
     WHERE t.context->>'wakeup_id' IS NULL AND t.issue_id = @issue_id
       AND t.agent_id = @agent_id
+      -- A caller-bound task is pinned to its originator's runtime. Let
+      -- completion reconciliation handle a different originator separately.
+      AND (t.originator_user_id IS NOT DISTINCT FROM sqlc.narg('new_originator_user_id')::uuid
+           OR NOT EXISTS (SELECT 1 FROM agent a WHERE a.id = t.agent_id AND a.runtime_binding_mode = 'caller'))
       -- An unclaimed generic turn can become a leader turn. Never overwrite
       -- a worker obligation or a different squad's leader context.
       AND (
@@ -2614,7 +2618,7 @@ WHERE atq.runtime_id = $1
         AND (
             (a.runtime_binding_mode = 'fixed' AND a.runtime_id = atq.runtime_id)
             OR (a.runtime_binding_mode = 'caller' AND a.archived_at IS NULL
-                AND atq.chat_session_id IS NOT NULL AND atq.autopilot_run_id IS NULL
+                AND (atq.chat_session_id IS NOT NULL OR atq.issue_id IS NOT NULL) AND atq.autopilot_run_id IS NULL
                 AND r.workspace_id = a.workspace_id AND r.runtime_mode = 'local'
                 AND r.owner_id = atq.originator_user_id AND r.provider = a.runtime_provider)
         )
@@ -2739,7 +2743,7 @@ WHERE atq.runtime_id = ANY(@runtime_ids::uuid[])
         AND (
             (a.runtime_binding_mode = 'fixed' AND a.runtime_id = atq.runtime_id)
             OR (a.runtime_binding_mode = 'caller' AND a.archived_at IS NULL
-                AND atq.chat_session_id IS NOT NULL AND atq.autopilot_run_id IS NULL
+                AND (atq.chat_session_id IS NOT NULL OR atq.issue_id IS NOT NULL) AND atq.autopilot_run_id IS NULL
                 AND r.workspace_id = a.workspace_id AND r.runtime_mode = 'local'
                 AND r.owner_id = atq.originator_user_id AND r.provider = a.runtime_provider)
         )

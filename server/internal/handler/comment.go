@@ -2663,8 +2663,11 @@ func commentEnqueueFailureReason(err error) DispatchReasonCode {
 	if errors.Is(err, service.ErrAttributionPolicyRead) {
 		return ReasonInternalError
 	}
-	if errors.Is(err, service.ErrAttributionFailClosed) {
+	if errors.Is(err, service.ErrAttributionFailClosed) || errors.Is(err, service.ErrCallerNoOriginator) {
 		return ReasonAttributionBlocked
+	}
+	if errors.Is(err, service.ErrCallerNoRuntime) {
+		return ReasonRuntimeOffline
 	}
 	if errors.Is(err, service.ErrProjectAccessDenied) {
 		return ReasonProjectAccessBlocked
@@ -3748,9 +3751,11 @@ func (h *Handler) resolveMentionedAgentCommentTriggers(ctx context.Context, issu
 		// will not start doing so on its own (MUL-6164). A merely offline
 		// runtime keeps queueing — that wait ends by itself when the machine
 		// returns, and taking it away would remove a behaviour people rely on.
-		if verdict, err := service.AgentReadiness(ctx, h.runtimeLookup(obsmetrics.RuntimeLookupSourceComment), agent); err == nil && verdict.Blocked() {
-			blockUnusableTarget("agent", m.ID, agent, verdict)
-			continue
+		if agent.RuntimeBindingMode != service.RuntimeBindingCaller {
+			if verdict, err := service.AgentReadiness(ctx, h.runtimeLookup(obsmetrics.RuntimeLookupSourceComment), agent); err == nil && verdict.Blocked() {
+				blockUnusableTarget("agent", m.ID, agent, verdict)
+				continue
+			}
 		}
 		if authorType == "agent" && authorID == uuidToString(agent.ID) && opts.AuthoringTaskID.Valid {
 			sourceTask, err := h.Queries.GetAgentTask(ctx, opts.AuthoringTaskID)
