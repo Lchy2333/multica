@@ -888,6 +888,13 @@ func (s *ChatWakeupService) fire(ctx context.Context, d chatWakeupDecision) (db.
 	if errors.Is(err, ErrChatTaskAgentArchived) || errors.Is(err, ErrChatTaskAgentNoRuntime) {
 		return refuse("dispatch_failed", errChatWakeupNoAgent)
 	}
+	if errors.Is(err, ErrCallerNoRuntime) {
+		return refuse("dispatch_failed", err)
+	}
+	if errors.Is(err, ErrCallerNoOriginator) {
+		return refuse("permission_revoked", err)
+	}
+
 	if err != nil {
 		return db.ChatWakeup{}, err
 	}

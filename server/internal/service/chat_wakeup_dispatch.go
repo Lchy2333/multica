@@ -50,8 +50,13 @@ func (s *TaskService) enqueueChatWakeupTaskTx(
 	if agent.ArchivedAt.Valid {
 		return db.AgentTaskQueue{}, ErrChatTaskAgentArchived
 	}
-	if !agent.RuntimeID.Valid {
+	if !AgentHasRuntimeBinding(agent) {
 		return db.AgentTaskQueue{}, ErrChatTaskAgentNoRuntime
+	}
+
+	runtimeID, err := resolveTaskRuntime(ctx, qtx, agent, w.RequesterID)
+	if err != nil {
+		return db.AgentTaskQueue{}, err
 	}
 
 	binding, bindingErr := qtx.LockChannelChatSessionBindingForContext(ctx, session.ID)
@@ -83,7 +88,7 @@ func (s *TaskService) enqueueChatWakeupTaskTx(
 	task, err := qtx.CreateChatTask(ctx, db.CreateChatTaskParams{
 		ID:                   dbid.NewV7(),
 		AgentID:              session.AgentID,
-		RuntimeID:            agent.RuntimeID,
+		RuntimeID:            runtimeID,
 		Priority:             2,
 		ChatSessionID:        session.ID,
 		InitiatorUserID:      w.RequesterID,

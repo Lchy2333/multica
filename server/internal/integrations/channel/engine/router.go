@@ -496,6 +496,9 @@ func (r *Router) processClaimed(ctx context.Context, set ResolverSet, msg channe
 				PersistMessage: persistStartedMessage, BeforeCommit: beforeCommit,
 			})
 			sessionID, appendRes = started.SessionID, started.Append
+			if errors.Is(err, service.ErrCallerNoRuntime) {
+				return Result{Outcome: OutcomeAgentOffline, InstallationID: inst.ID, Sender: msg.Source.SenderID}, finalizeMark, nil
+			}
 		} else {
 			sessionID, err = set.Session.EnsureSession(ctx, EnsureSessionParams{
 				Installation: inst,
@@ -1103,7 +1106,7 @@ func (r *Router) flushChatRun(
 		// not stick on the user's message.
 		r.clearTyping(ctx, set, sessionID, TypingSettlement{WorkspaceID: inst.WorkspaceID, InstallationID: inst.ID, ThroughMessageID: throughMessageID, ContextRevision: contextRevision})
 		switch {
-		case errors.Is(err, service.ErrChatTaskAgentNoRuntime):
+		case errors.Is(err, service.ErrChatTaskAgentNoRuntime), errors.Is(err, service.ErrCallerNoRuntime):
 			r.emitFlushReply(ctx, set, inst, msg, sessionID, bindingID, routeRevision, OutcomeAgentOffline)
 		case errors.Is(err, service.ErrChatTaskAgentArchived):
 			r.emitFlushReply(ctx, set, inst, msg, sessionID, bindingID, routeRevision, OutcomeAgentArchived)

@@ -1074,6 +1074,22 @@ type errDispatchSkipped struct {
 
 func (e *errDispatchSkipped) Error() string { return e.reason }
 
+func (s *AutopilotService) autopilotRuntime(ctx context.Context, agent db.Agent, originator pgtype.UUID) (pgtype.UUID, AgentVerdict, error) {
+	if agent.RuntimeBindingMode != RuntimeBindingCaller || agent.ArchivedAt.Valid {
+		verdict, err := AgentReadiness(ctx, s.runtimeLookup(), agent)
+		return agent.RuntimeID, verdict, err
+	}
+	runtimeID, err := resolveTaskRuntime(ctx, s.Queries, agent, originator)
+	switch {
+	case errors.Is(err, ErrCallerNoOriginator):
+		return pgtype.UUID{}, AgentVerdict{Availability: AgentBlocked, Reason: dispatch.ReasonAttributionBlocked, Detail: err.Error()}, nil
+	case errors.Is(err, ErrCallerNoRuntime):
+		return pgtype.UUID{}, AgentVerdict{Availability: AgentBlocked, Reason: dispatch.ReasonRuntimeOffline, Detail: err.Error()}, nil
+	default:
+		return runtimeID, AgentVerdict{Availability: AgentAvailable}, err
+	}
+}
+
 // dispatchRunOnly enqueues a direct agent task without creating an issue.
 //
 // For squad autopilots, the executing agent is the squad leader resolved at
@@ -1093,20 +1109,6 @@ func (s *AutopilotService) dispatchRunOnly(ctx context.Context, ap db.Autopilot,
 		}
 		return fmt.Errorf("resolve leader: %w", err)
 	}
-	verdict, err := AgentReadiness(ctx, s.runtimeLookup(), agent)
-	if err != nil {
-		return fmt.Errorf("check agent readiness: %w", err)
-	}
-	if !verdict.Ready() {
-		return &errDispatchSkipped{reason: formatAdmissionReason(ap, verdict.Detail), code: verdict.Reason}
-	}
-
-	// Fail-closed invocation gate for squad autopilots (admission principal =
-	// manual clicker, else the trigger's created_by — see autopilotAdmitInvoke).
-	if ap.AssigneeType == "squad" && !s.autopilotAdmitInvoke(ctx, ap, agent, actorUserID, run.TriggerID) {
-		return &errDispatchSkipped{reason: formatAdmissionReason(ap, "not allowed to invoke private squad leader"), code: dispatch.ReasonInvocationNotAllowed}
-	}
-
 	// Attribution splits on the trigger only to pick WHICH human and which source
 	// label; both branches now produce a real originator. A MANUAL trigger is a
 	// direct human action: the triggering member is direct_human (MUL-4302 §4). A
@@ -1127,6 +1129,24 @@ func (s *AutopilotService) dispatchRunOnly(ctx context.Context, ap db.Autopilot,
 	} else {
 		autopilotAttr = triggerOwnerAttribution(ctx, s.Queries, run.TriggerID, ap.WorkspaceID, ap.ID, attribution.EvidenceAutopilotRun, run.ID)
 	}
+	runtimeID, verdict, err := s.autopilotRuntime(ctx, agent, autopilotAttr.UserID)
+	if err != nil {
+		return fmt.Errorf("check agent readiness: %w", err)
+	}
+	if !verdict.Ready() {
+		return &errDispatchSkipped{reason: formatAdmissionReason(ap, verdict.Detail), code: verdict.Reason}
+	}
+
+	// Recheck invocation for squad and caller-bound runs (admission principal =
+	// manual clicker, else the trigger's created_by — see autopilotAdmitInvoke).
+	if (ap.AssigneeType == "squad" || agent.RuntimeBindingMode == RuntimeBindingCaller) && !s.autopilotAdmitInvoke(ctx, ap, agent, actorUserID, run.TriggerID) {
+		detail := "not allowed to invoke the assignee agent"
+		if ap.AssigneeType == "squad" {
+			detail = "not allowed to invoke private squad leader"
+		}
+		return &errDispatchSkipped{reason: formatAdmissionReason(ap, detail), code: dispatch.ReasonInvocationNotAllowed}
+	}
+
 	// If no precise human resolved (a version-less autopilot), degrade to
 	// owner_fallback (accountable = agent owner), or skip the dispatch when the
 	// workspace is fail-closed (MUL-4302 §3.5).
@@ -1142,7 +1162,7 @@ func (s *AutopilotService) dispatchRunOnly(ctx context.Context, ap db.Autopilot,
 	task, err := s.Queries.CreateAutopilotTask(ctx, db.CreateAutopilotTaskParams{
 		ID:             dbid.NewV7(),
 		AgentID:        agent.ID,
-		RuntimeID:      agent.RuntimeID,
+		RuntimeID:      runtimeID,
 		Priority:       0,
 		AutopilotRunID: run.ID,
 		// Snapshot the autopilot title so task rows self-describe later
@@ -1687,7 +1707,11 @@ func (s *AutopilotService) shouldSkipDispatch(ctx context.Context, ap db.Autopil
 		// chance to succeed.
 		return "", "", false
 	}
-	verdict, err := AgentReadiness(ctx, s.runtimeLookup(), agent)
+	originator := actorUserID
+	if agent.RuntimeBindingMode == RuntimeBindingCaller && !originator.Valid {
+		originator = ResolveAutopilotTriggerPrincipal(ctx, s.Queries, triggerID, ap.ID, ap.WorkspaceID)
+	}
+	_, verdict, err := s.autopilotRuntime(ctx, agent, originator)
 	if err != nil {
 		slog.Warn("autopilot admission: failed to load runtime",
 			"autopilot_id", util.UUIDToString(ap.ID),

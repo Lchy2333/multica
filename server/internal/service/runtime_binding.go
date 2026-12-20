@@ -17,6 +17,11 @@ var (
 	ErrCallerNoRuntime    = errors.New("you have no matching online runtime for this agent")
 )
 
+// AgentHasRuntimeBinding reports whether an agent has a configured routing rule.
+func AgentHasRuntimeBinding(agent db.Agent) bool {
+	return agent.RuntimeID.Valid || agent.RuntimeBindingMode == RuntimeBindingCaller
+}
+
 func resolveTaskRuntime(ctx context.Context, q *db.Queries, agent db.Agent, originator pgtype.UUID) (pgtype.UUID, error) {
 	if agent.RuntimeBindingMode != RuntimeBindingCaller {
 		return agent.RuntimeID, nil
@@ -50,7 +55,7 @@ func TaskMatchesRuntimeBinding(agent db.Agent, task db.AgentTaskQueue, runtime d
 	if agent.RuntimeBindingMode != RuntimeBindingCaller {
 		return agent.RuntimeID == task.RuntimeID
 	}
-	return !agent.ArchivedAt.Valid && (task.ChatSessionID.Valid || task.IssueID.Valid) && !task.AutopilotRunID.Valid &&
+	return !agent.ArchivedAt.Valid && (task.ChatSessionID.Valid || task.IssueID.Valid || task.AutopilotRunID.Valid) &&
 		task.OriginatorUserID.Valid && runtime.ID == task.RuntimeID &&
 		runtime.OwnerID == task.OriginatorUserID && runtime.WorkspaceID == agent.WorkspaceID &&
 		runtime.RuntimeMode == "local" && runtime.Provider == agent.RuntimeProvider.String

@@ -318,7 +318,7 @@ func resolveWakeTarget(ctx context.Context, q *db.Queries, issue db.Issue) (wake
 		return wakeTarget{Type: "none"}, nil
 	}
 	target := wakeTarget{Type: issue.AssigneeType.String, ID: issue.AssigneeID}
-	usable := func(a db.Agent) bool { return a.RuntimeID.Valid && !a.ArchivedAt.Valid }
+	usable := func(a db.Agent) bool { return AgentHasRuntimeBinding(a) && !a.ArchivedAt.Valid }
 	switch target.Type {
 	case "member":
 		return target, nil
@@ -715,12 +715,28 @@ func (s *IssueWakeupService) dispatchSystem(ctx context.Context, prev db.IssueWa
 	if err != nil {
 		return err
 	}
-	// Recorded without a run, like an assignee whose agent cannot run.
-	if err = s.Tasks.guardRunProjectAccess(ctx, issue, agent, attr.UserID, attr.AccountableUserID); err != nil {
-		if !errors.Is(err, ErrProjectAccessDenied) {
+	// A caller route uses a member-owned machine, so require that member
+	// to be able to invoke the system wakeup's current target.
+	var blockedReason dispatch.ReasonCode
+	if agent.RuntimeBindingMode == RuntimeBindingCaller {
+		allowed, err := memberMayInvokeAgent(ctx, q, agent, attr.UserID, issue.WorkspaceID)
+		if err != nil {
 			return err
 		}
-		facts["outcome"], facts["reason"] = "none", string(dispatch.ReasonProjectAccessBlocked)
+		if !allowed {
+			blockedReason = dispatch.ReasonInvocationNotAllowed
+		}
+	}
+	if blockedReason == "" {
+		if err = s.Tasks.guardRunProjectAccess(ctx, issue, agent, attr.UserID, attr.AccountableUserID); err != nil {
+			if !errors.Is(err, ErrProjectAccessDenied) {
+				return err
+			}
+			blockedReason = dispatch.ReasonProjectAccessBlocked
+		}
+	}
+	if blockedReason != "" {
+		facts["outcome"], facts["reason"] = "none", string(blockedReason)
 		if err = q.ConsumeWakeupReceipts(ctx, db.ConsumeWakeupReceiptsParams{Ids: ids}); err != nil {
 			return err
 		}
@@ -729,6 +745,7 @@ func (s *IssueWakeupService) dispatchSystem(ctx context.Context, prev db.IssueWa
 		}
 		return commit()
 	}
+
 	waiting, err := hasWaitingRun(ctx, q, issue.ID, agent.ID, attr.UserID)
 	if err != nil {
 		return err
@@ -756,6 +773,10 @@ func (s *IssueWakeupService) dispatchSystem(ctx context.Context, prev db.IssueWa
 	if err = guardIssueNotInTriage(ctx, q, issue.ID, OriginDerived); err != nil {
 		return err
 	}
+	runtimeID, err := resolveTaskRuntime(ctx, q, agent, attr.UserID)
+	if err != nil {
+		return err
+	}
 	overlay, err := s.Tasks.buildRuntimeMCPOverlay(ctx, attr.UserID, agent)
 	if err != nil {
 		return err
@@ -769,7 +790,7 @@ func (s *IssueWakeupService) dispatchSystem(ctx context.Context, prev db.IssueWa
 	}
 	contextJSON, _ := json.Marshal(map[string]any{"wakeup_id": util.UUIDToString(w.ID), "wakeup_revision": w.Revision, "wakeup_evidence": evidence, "wakeup_system": w.SystemRule.String})
 	task, err = q.CreateWakeupTask(ctx, db.CreateWakeupTaskParams{
-		ID: dbid.NewV7(), AgentID: agent.ID, RuntimeID: agent.RuntimeID, IssueID: issue.ID, Priority: priorityToInt(issue.Priority),
+		ID: dbid.NewV7(), AgentID: agent.ID, RuntimeID: runtimeID, IssueID: issue.ID, Priority: priorityToInt(issue.Priority),
 		TriggerSummary: pgtype.Text{String: systemTriggerSummary(w), Valid: true}, HandoffNote: pgtype.Text{String: noteText, Valid: true},
 		IsLeaderTask: pgtype.Bool{Bool: current.Type == "squad", Valid: current.Type == "squad"}, SquadID: current.SquadID, UsageSquadID: usageSquadID,
 		OriginatorUserID: attr.UserID, AccountableUserID: attr.AccountableUserID, OriginatorSource: source, DelegatedFromTaskID: delegatedFrom,

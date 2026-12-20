@@ -1675,7 +1675,7 @@ WHERE id = (
             AND (
                 (a.runtime_binding_mode = 'fixed' AND a.runtime_id = atq.runtime_id)
                 OR (a.runtime_binding_mode = 'caller' AND a.archived_at IS NULL
-                    AND (atq.chat_session_id IS NOT NULL OR atq.issue_id IS NOT NULL) AND atq.autopilot_run_id IS NULL
+                    AND (atq.chat_session_id IS NOT NULL OR atq.issue_id IS NOT NULL OR atq.autopilot_run_id IS NOT NULL)
                     AND r.workspace_id = a.workspace_id AND r.runtime_mode = 'local'
                     AND r.owner_id = atq.originator_user_id AND r.provider = a.runtime_provider)
             )
@@ -7006,7 +7006,7 @@ WHERE atq.runtime_id = $1
         AND (
             (a.runtime_binding_mode = 'fixed' AND a.runtime_id = atq.runtime_id)
             OR (a.runtime_binding_mode = 'caller' AND a.archived_at IS NULL
-                AND (atq.chat_session_id IS NOT NULL OR atq.issue_id IS NOT NULL) AND atq.autopilot_run_id IS NULL
+                AND (atq.chat_session_id IS NOT NULL OR atq.issue_id IS NOT NULL OR atq.autopilot_run_id IS NOT NULL)
                 AND r.workspace_id = a.workspace_id AND r.runtime_mode = 'local'
                 AND r.owner_id = atq.originator_user_id AND r.provider = a.runtime_provider)
         )
@@ -7128,7 +7128,7 @@ WHERE atq.runtime_id = ANY($1::uuid[])
         AND (
             (a.runtime_binding_mode = 'fixed' AND a.runtime_id = atq.runtime_id)
             OR (a.runtime_binding_mode = 'caller' AND a.archived_at IS NULL
-                AND (atq.chat_session_id IS NOT NULL OR atq.issue_id IS NOT NULL) AND atq.autopilot_run_id IS NULL
+                AND (atq.chat_session_id IS NOT NULL OR atq.issue_id IS NOT NULL OR atq.autopilot_run_id IS NOT NULL)
                 AND r.workspace_id = a.workspace_id AND r.runtime_mode = 'local'
                 AND r.owner_id = atq.originator_user_id AND r.provider = a.runtime_provider)
         )
@@ -9483,7 +9483,7 @@ WHERE id = (
                     )
                 )
                 OR (a.runtime_binding_mode = 'caller' AND a.archived_at IS NULL
-                    AND (atq.chat_session_id IS NOT NULL OR atq.issue_id IS NOT NULL) AND atq.autopilot_run_id IS NULL
+                    AND (atq.chat_session_id IS NOT NULL OR atq.issue_id IS NOT NULL OR atq.autopilot_run_id IS NOT NULL)
                     AND r.workspace_id = a.workspace_id AND r.runtime_mode = 'local'
                     AND r.owner_id = atq.originator_user_id AND r.provider = a.runtime_provider)
             )
@@ -9625,7 +9625,7 @@ WITH candidates AS MATERIALIZED (
                     )
                 )
                 OR (a.runtime_binding_mode = 'caller' AND a.archived_at IS NULL
-                    AND (atq.chat_session_id IS NOT NULL OR atq.issue_id IS NOT NULL) AND atq.autopilot_run_id IS NULL
+                    AND (atq.chat_session_id IS NOT NULL OR atq.issue_id IS NOT NULL OR atq.autopilot_run_id IS NOT NULL)
                     AND r.workspace_id = a.workspace_id AND r.runtime_mode = 'local'
                     AND r.owner_id = atq.originator_user_id AND r.provider = a.runtime_provider)
             )
@@ -9895,7 +9895,7 @@ WITH candidates AS MATERIALIZED (
                     )
                 )
                 OR (a.runtime_binding_mode = 'caller' AND a.archived_at IS NULL
-                    AND (atq.chat_session_id IS NOT NULL OR atq.issue_id IS NOT NULL) AND atq.autopilot_run_id IS NULL
+                    AND (atq.chat_session_id IS NOT NULL OR atq.issue_id IS NOT NULL OR atq.autopilot_run_id IS NOT NULL)
                     AND r.workspace_id = a.workspace_id AND r.runtime_mode = 'local'
                     AND r.owner_id = atq.originator_user_id AND r.provider = a.runtime_provider)
             )
