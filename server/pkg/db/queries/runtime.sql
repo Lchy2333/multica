@@ -866,3 +866,23 @@ WHERE ar.owner_id = @user_id
   AND ar.runtime_mode = 'local'
   AND ar.status = 'online'
 ORDER BY ar.last_seen_at DESC NULLS LAST, ar.updated_at DESC;
+
+-- name: SelectCallerRuntime :one
+-- Rank online runtimes owned by the task originator. Count bound agents and
+-- caller agents with outstanding work once per runtime.
+SELECT r.id
+FROM agent_runtime r
+WHERE r.workspace_id = @workspace_id AND r.owner_id = @owner_id
+  AND r.provider = @provider AND r.runtime_mode = 'local' AND r.status = 'online'
+ORDER BY (
+    SELECT count(*) FROM agent a
+    WHERE a.workspace_id = r.workspace_id AND a.kind = 'user' AND a.archived_at IS NULL
+      AND (a.runtime_id = r.id OR (a.runtime_binding_mode = 'caller' AND EXISTS (
+          SELECT 1 FROM agent_task_queue t WHERE t.agent_id = a.id AND t.runtime_id = r.id
+            AND t.status IN ('queued', 'dispatched', 'running', 'waiting_local_directory')
+      )))
+), (
+    SELECT count(*) FROM agent_task_queue t
+    WHERE t.runtime_id = r.id AND t.status IN ('queued', 'dispatched', 'running', 'waiting_local_directory')
+), r.last_seen_at DESC NULLS LAST, r.id
+LIMIT 1;

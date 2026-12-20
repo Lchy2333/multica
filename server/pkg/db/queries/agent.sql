@@ -73,7 +73,7 @@ INSERT INTO agent (
     instructions, custom_env, custom_args, mcp_config, model, thinking_level,
     service_tier, conversation_starters,
     composio_toolkit_allowlist, permission_mode,
-    custom_env_sealed, custom_args_sealed, mcp_config_sealed
+    custom_env_sealed, custom_args_sealed, mcp_config_sealed, runtime_binding_mode, runtime_provider
 )
 SELECT
     $1, $2, $3, $4, $5,
@@ -82,7 +82,8 @@ SELECT
     $17, COALESCE(sqlc.narg('conversation_starters')::jsonb, '[]'::jsonb),
     sqlc.narg('composio_toolkit_allowlist')::text[],
     COALESCE(sqlc.narg('permission_mode')::text, 'private'),
-    sqlc.narg('custom_env_sealed')::bytea, sqlc.narg('custom_args_sealed')::bytea, sqlc.narg('mcp_config_sealed')::bytea
+    sqlc.narg('custom_env_sealed')::bytea, sqlc.narg('custom_args_sealed')::bytea, sqlc.narg('mcp_config_sealed')::bytea,
+    COALESCE(sqlc.narg(runtime_binding_mode)::text, 'fixed'), sqlc.narg(runtime_provider)::text
 WHERE EXISTS (SELECT 1 FROM workspace WHERE workspace.id = $1 FOR KEY SHARE)
 RETURNING *;
 
@@ -979,8 +980,14 @@ WHERE id = (
           FROM agent a
           JOIN agent_runtime r ON r.id = atq.runtime_id
           WHERE a.id = atq.agent_id
-            -- A task's persisted runtime is not authority after an agent rebind.
-            AND a.runtime_id = atq.runtime_id
+            -- Validate fixed bindings or the caller's persisted route.
+            AND (
+                (a.runtime_binding_mode = 'fixed' AND a.runtime_id = atq.runtime_id)
+                OR (a.runtime_binding_mode = 'caller' AND a.archived_at IS NULL
+                    AND atq.chat_session_id IS NOT NULL AND atq.autopilot_run_id IS NULL
+                    AND r.workspace_id = a.workspace_id AND r.runtime_mode = 'local'
+                    AND r.owner_id = atq.originator_user_id AND r.provider = a.runtime_provider)
+            )
             -- Queued private-runtime rows are claimable so the handler can
             -- settle an owner mismatch through the existing FailTask path
             -- before daemon delivery. Public runtimes remain shareable across
@@ -1154,18 +1161,25 @@ WHERE id = (
           FROM agent a
           JOIN agent_runtime r ON r.id = atq.runtime_id
           WHERE a.id = atq.agent_id
-            AND a.runtime_id = atq.runtime_id
             AND (
-                r.visibility = 'public'
-                OR (
-                    r.visibility = 'private'
+                (a.runtime_binding_mode = 'fixed' AND a.runtime_id = atq.runtime_id
                     AND (
-                        r.owner_id IS NULL
-                        OR a.owner_id IS NULL
-                        OR r.owner_id = a.owner_id
-                        OR a.owner_id = ANY(r.shared_with)
+                        r.visibility = 'public'
+                        OR (
+                            r.visibility = 'private'
+                            AND (
+                                r.owner_id IS NULL
+                                OR a.owner_id IS NULL
+                                OR r.owner_id = a.owner_id
+                                OR a.owner_id = ANY(r.shared_with)
+                            )
+                        )
                     )
                 )
+                OR (a.runtime_binding_mode = 'caller' AND a.archived_at IS NULL
+                    AND atq.chat_session_id IS NOT NULL AND atq.autopilot_run_id IS NULL
+                    AND r.workspace_id = a.workspace_id AND r.runtime_mode = 'local'
+                    AND r.owner_id = atq.originator_user_id AND r.provider = a.runtime_provider)
             )
             AND r.status = 'online'
       )
@@ -1205,18 +1219,25 @@ WITH candidates AS MATERIALIZED (
           FROM agent a
           JOIN agent_runtime r ON r.id = atq.runtime_id
           WHERE a.id = atq.agent_id
-            AND a.runtime_id = atq.runtime_id
             AND (
-                r.visibility = 'public'
-                OR (
-                    r.visibility = 'private'
+                (a.runtime_binding_mode = 'fixed' AND a.runtime_id = atq.runtime_id
                     AND (
-                        r.owner_id IS NULL
-                        OR a.owner_id IS NULL
-                        OR r.owner_id = a.owner_id
-                        OR a.owner_id = ANY(r.shared_with)
+                        r.visibility = 'public'
+                        OR (
+                            r.visibility = 'private'
+                            AND (
+                                r.owner_id IS NULL
+                                OR a.owner_id IS NULL
+                                OR r.owner_id = a.owner_id
+                                OR a.owner_id = ANY(r.shared_with)
+                            )
+                        )
                     )
                 )
+                OR (a.runtime_binding_mode = 'caller' AND a.archived_at IS NULL
+                    AND atq.chat_session_id IS NOT NULL AND atq.autopilot_run_id IS NULL
+                    AND r.workspace_id = a.workspace_id AND r.runtime_mode = 'local'
+                    AND r.owner_id = atq.originator_user_id AND r.provider = a.runtime_provider)
             )
             AND r.status = 'online'
       )
@@ -1256,18 +1277,25 @@ WITH candidates AS MATERIALIZED (
           FROM agent a
           JOIN agent_runtime r ON r.id = atq.runtime_id
           WHERE a.id = atq.agent_id
-            AND a.runtime_id = atq.runtime_id
             AND (
-                r.visibility = 'public'
-                OR (
-                    r.visibility = 'private'
+                (a.runtime_binding_mode = 'fixed' AND a.runtime_id = atq.runtime_id
                     AND (
-                        r.owner_id IS NULL
-                        OR a.owner_id IS NULL
-                        OR r.owner_id = a.owner_id
-                        OR a.owner_id = ANY(r.shared_with)
+                        r.visibility = 'public'
+                        OR (
+                            r.visibility = 'private'
+                            AND (
+                                r.owner_id IS NULL
+                                OR a.owner_id IS NULL
+                                OR r.owner_id = a.owner_id
+                                OR a.owner_id = ANY(r.shared_with)
+                            )
+                        )
                     )
                 )
+                OR (a.runtime_binding_mode = 'caller' AND a.archived_at IS NULL
+                    AND atq.chat_session_id IS NOT NULL AND atq.autopilot_run_id IS NULL
+                    AND r.workspace_id = a.workspace_id AND r.runtime_mode = 'local'
+                    AND r.owner_id = atq.originator_user_id AND r.provider = a.runtime_provider)
             )
             AND r.status = 'online'
       )
@@ -2583,7 +2611,13 @@ WHERE atq.runtime_id = $1
       FROM agent a
       JOIN agent_runtime r ON r.id = atq.runtime_id
       WHERE a.id = atq.agent_id
-        AND a.runtime_id = atq.runtime_id
+        AND (
+            (a.runtime_binding_mode = 'fixed' AND a.runtime_id = atq.runtime_id)
+            OR (a.runtime_binding_mode = 'caller' AND a.archived_at IS NULL
+                AND atq.chat_session_id IS NOT NULL AND atq.autopilot_run_id IS NULL
+                AND r.workspace_id = a.workspace_id AND r.runtime_mode = 'local'
+                AND r.owner_id = atq.originator_user_id AND r.provider = a.runtime_provider)
+        )
         AND (
             r.visibility = 'public'
             OR r.visibility = 'private'
@@ -2702,7 +2736,13 @@ WHERE atq.runtime_id = ANY(@runtime_ids::uuid[])
       FROM agent a
       JOIN agent_runtime r ON r.id = atq.runtime_id
       WHERE a.id = atq.agent_id
-        AND a.runtime_id = atq.runtime_id
+        AND (
+            (a.runtime_binding_mode = 'fixed' AND a.runtime_id = atq.runtime_id)
+            OR (a.runtime_binding_mode = 'caller' AND a.archived_at IS NULL
+                AND atq.chat_session_id IS NOT NULL AND atq.autopilot_run_id IS NULL
+                AND r.workspace_id = a.workspace_id AND r.runtime_mode = 'local'
+                AND r.owner_id = atq.originator_user_id AND r.provider = a.runtime_provider)
+        )
         AND (
             r.visibility = 'public'
             OR r.visibility = 'private'

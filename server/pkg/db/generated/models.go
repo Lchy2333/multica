@@ -75,8 +75,10 @@ type Agent struct {
 	// AES-256-GCM sealed custom_args JSON (agentsecret v1). Authoritative when non-NULL; custom_args then holds '[]'.
 	CustomArgsSealed []byte `json:"custom_args_sealed"`
 	// AES-256-GCM sealed mcp_config JSON (agentsecret v1). Authoritative when non-NULL; mcp_config then holds NULL.
-	McpConfigSealed       []byte `json:"mcp_config_sealed"`
-	ToolDetailsVisibility string `json:"tool_details_visibility"`
+	McpConfigSealed       []byte      `json:"mcp_config_sealed"`
+	ToolDetailsVisibility string      `json:"tool_details_visibility"`
+	RuntimeBindingMode    string      `json:"runtime_binding_mode"`
+	RuntimeProvider       pgtype.Text `json:"runtime_provider"`
 }
 
 type AgentApp struct {

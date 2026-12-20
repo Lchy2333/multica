@@ -3012,13 +3012,19 @@ func (h *Handler) finalizeClaimDelivery(
 		if aerr != nil {
 			return fmt.Errorf("re-read agent for delivery authorization: %w", aerr)
 		}
-		if agent.RuntimeID != task.RuntimeID {
+		if !service.TaskMatchesRuntimeBinding(agent, *task, locked) {
+			if agent.RuntimeBindingMode == service.RuntimeBindingCaller {
+				return &service.ClaimDeliveryAuthzError{
+					Reason: "error_caller_runtime_ineligible",
+					Detail: "caller runtime is no longer eligible for this task",
+				}
+			}
 			return &service.ClaimDeliveryAuthzError{
 				Reason: "error_agent_runtime_changed",
 				Detail: "agent runtime changed before delivery",
 			}
 		}
-		if locked.Visibility == "private" && locked.OwnerID.Valid && !service.RuntimeAllowsUser(locked, agent.OwnerID) {
+		if agent.RuntimeBindingMode != service.RuntimeBindingCaller && locked.Visibility == "private" && locked.OwnerID.Valid && !service.RuntimeAllowsUser(locked, agent.OwnerID) {
 			agentOwnerID = agent.OwnerID
 			return &service.ClaimDeliveryAuthzError{
 				Reason: "error_runtime_access_denied",
@@ -3071,6 +3077,8 @@ func (h *Handler) finalizeClaimDelivery(
 	switch authzErr.Reason {
 	case "error_task_starter_not_member":
 		return nil, h.cancelClaimedTaskBeforeLaunch(ctx, task, authzErr.Reason, authzErr.Detail), nil
+	case "error_caller_runtime_ineligible":
+		return nil, h.failCallerRuntimeDelivery(ctx, task), nil
 	case "error_agent_runtime_changed":
 		failure := h.failClaimedTaskBeforeLaunch(
 			ctx, task,
@@ -3266,6 +3274,14 @@ func remoteMCPDaemonTokenForClaim(resp AgentTaskResponse, runtime db.AgentRuntim
 // makes the stale-claim reaper deliver the same impossible task forever and
 // leaves chat showing "starting" with no actionable outcome. If settlement
 // itself fails, release the exact claim so a later attempt can retry the gate.
+func (h *Handler) failCallerRuntimeDelivery(ctx context.Context, task *db.AgentTaskQueue) *claimBuildFailure {
+	return h.failClaimedTaskBeforeLaunch(ctx, task,
+		"The selected runtime is no longer eligible for this task. Trigger a new run to select an eligible runtime.",
+		taskfailure.ReasonInvalidTaskIdentity, "error_caller_runtime_ineligible", http.StatusConflict,
+		"caller runtime is no longer eligible for this task",
+	)
+}
+
 func (h *Handler) failClaimedTaskBeforeLaunch(
 	ctx context.Context,
 	task *db.AgentTaskQueue,
@@ -3595,7 +3611,10 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 	// changing task state, but Agent mutations do not stay locked through HTTP
 	// response assembly. Recheck the freshly loaded Agent here so a rebind or
 	// owner change that committed after the claim cannot reach the daemon.
-	if agent.RuntimeID != task.RuntimeID {
+	if !service.TaskMatchesRuntimeBinding(agent, *task, runtime) {
+		if agent.RuntimeBindingMode == service.RuntimeBindingCaller {
+			return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, h.failCallerRuntimeDelivery(r.Context(), task)
+		}
 		slog.Warn("daemon claim: agent runtime changed before delivery; refusing dispatch",
 			"task_id", uuidToString(task.ID),
 			"agent_id", uuidToString(task.AgentID),
@@ -3609,7 +3628,7 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 			"error_agent_runtime_changed", http.StatusConflict, "agent runtime changed before task delivery",
 		)
 	}
-	if runtime.Visibility == "private" && runtime.OwnerID.Valid && !service.RuntimeAllowsUser(runtime, agent.OwnerID) {
+	if agent.RuntimeBindingMode != service.RuntimeBindingCaller && runtime.Visibility == "private" && runtime.OwnerID.Valid && !service.RuntimeAllowsUser(runtime, agent.OwnerID) {
 		userMessage := "This private runtime cannot run the assigned agent because the agent and runtime have different owners."
 		if !agent.OwnerID.Valid {
 			userMessage = "This private runtime cannot run the assigned agent because the agent has no owner."
@@ -3672,14 +3691,33 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 	if err := errors.Join(envErr, argsErr, mcpErr); err != nil {
 		return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, failSecretUnavailable(err)
 	}
+	// A caller-owned machine may be operated by someone other than the
+	// agent's owner. Do not deliver the owner's execution settings to it.
+	crossOwnerCaller := agent.RuntimeBindingMode == service.RuntimeBindingCaller && runtime.OwnerID != agent.OwnerID
+	blockCallerSettings := func() *claimBuildFailure {
+		return h.failClaimedTaskBeforeLaunch(r.Context(), task,
+			"This caller-bound agent has execution settings that cannot be sent to another member's runtime.",
+			taskfailure.ReasonRuntimeAccessDenied, "error_caller_agent_settings", http.StatusForbidden,
+			"caller runtime cannot receive another member's agent execution settings")
+	}
+	if crossOwnerCaller && (len(customEnv) > 0 || len(customArgs) > 0 || len(mcpConfig) > 0 ||
+		(len(agent.RuntimeConfig) > 0 && !bytes.Equal(agent.RuntimeConfig, []byte("{}")) && !bytes.Equal(agent.RuntimeConfig, []byte("null")))) {
+		return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, blockCallerSettings()
+	}
 	// Fold in the workspace MCP servers this agent has been explicitly
 	// given (GH #6062). Skipped on quick-create (MUL-11485): filing an issue
 	// only runs `multica issue create` and never calls external MCP tools.
 	if !isQuickCreateClaim {
 		if bound, err := h.Queries.ListEnabledAgentMcpServers(r.Context(), agent.ID); err != nil {
+			if crossOwnerCaller {
+				return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, failSecretUnavailable(err)
+			}
 			slog.Warn("daemon claim: load agent mcp servers failed; using agent mcp_config",
 				"task_id", uuidToString(task.ID), "agent_id", uuidToString(agent.ID), "error", err)
 		} else if len(bound) > 0 {
+			if crossOwnerCaller {
+				return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, blockCallerSettings()
+			}
 			bindings := make([]WorkspaceMcpBinding, 0, len(bound))
 			for _, server := range bound {
 				// A sealed entry that cannot be opened is a key problem, not a
@@ -4487,7 +4525,7 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 			if cs.SessionID.Valid && cs.RuntimeID.Valid && cs.RuntimeID == task.RuntimeID {
 				resp.PriorSessionID = cs.SessionID.String
 			}
-			if cs.WorkDir.Valid {
+			if cs.WorkDir.Valid && (agent.RuntimeBindingMode != service.RuntimeBindingCaller || cs.RuntimeID == task.RuntimeID) {
 				resp.PriorWorkDir = cs.WorkDir.String
 			}
 		}
@@ -4558,7 +4596,7 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 					if resp.PriorSessionID == "" && prior.RuntimeID == task.RuntimeID {
 						resp.PriorSessionID = prior.SessionID.String
 					}
-					if prior.WorkDir.Valid && resp.PriorWorkDir == "" {
+					if prior.WorkDir.Valid && resp.PriorWorkDir == "" && (agent.RuntimeBindingMode != service.RuntimeBindingCaller || prior.RuntimeID == task.RuntimeID) {
 						resp.PriorWorkDir = prior.WorkDir.String
 					}
 				case errors.Is(err, pgx.ErrNoRows):

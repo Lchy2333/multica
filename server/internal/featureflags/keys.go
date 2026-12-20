@@ -7,6 +7,8 @@ import (
 )
 
 const (
+	// CallerRuntimeBinding enables creation of caller-bound Direct Chat agents.
+	CallerRuntimeBinding = "caller_runtime_binding"
 	// BillingWorkspaceSubscriptions gates the workspace-scoped entitlement,
 	// Stripe Checkout, seat reconcile, and Billing Portal proxy surface. It is
 	// deliberately off by default so the main repository can ship before the

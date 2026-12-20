@@ -25,6 +25,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/attribution"
 	"github.com/multica-ai/multica/server/internal/dbreader"
 	"github.com/multica-ai/multica/server/internal/entitlement"
+	"github.com/multica-ai/multica/server/internal/featureflags"
 	"github.com/multica-ai/multica/server/internal/logger"
 	obsmetrics "github.com/multica-ai/multica/server/internal/metrics"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
@@ -61,7 +62,9 @@ type AgentResponse struct {
 	// configuration and history when its runtime was deleted, and needs a new
 	// runtime before it can run again (MUL-5559). The wire type stays a string
 	// so installed clients keep parsing; RuntimeBound is the explicit signal.
-	RuntimeID string `json:"runtime_id"`
+	RuntimeID          string `json:"runtime_id"`
+	RuntimeBindingMode string `json:"runtime_binding_mode"`
+	RuntimeProvider    string `json:"runtime_provider,omitempty"`
 	// RuntimeBound is false exactly when the agent has no runtime. UI should
 	// branch on this rather than on RuntimeID being falsy, and must not confuse
 	// it with a bound-but-offline runtime (a different user story: reconnect the
@@ -210,6 +213,8 @@ func (h *Handler) agentToResponse(a db.Agent) AgentResponse {
 		ID:                       uuidToString(a.ID),
 		WorkspaceID:              uuidToString(a.WorkspaceID),
 		RuntimeID:                uuidToString(a.RuntimeID),
+		RuntimeBindingMode:       a.RuntimeBindingMode,
+		RuntimeProvider:          a.RuntimeProvider.String,
 		RuntimeBound:             a.RuntimeID.Valid,
 		Name:                     a.Name,
 		Description:              a.Description,
@@ -481,16 +486,16 @@ type AgentTaskResponse struct {
 	ConnectedApps      []ConnectedAppData       `json:"connected_apps,omitempty"` // daemon-claim only: per-run app capabilities mounted through runtime MCP overlays
 	// AppsGatewayToken is minted at claim time only when a connected CLI app
 	// (Provider == "multica_cli") needs a daemon-managed local auth sidecar.
-	AppsGatewayToken   string                   `json:"apps_gateway_token,omitempty"`
-	Repos              []RepoData               `json:"repos,omitempty"`
-	ProjectID          string                   `json:"project_id,omitempty"`          // issue's project, when present
-	ProjectTitle       string                   `json:"project_title,omitempty"`       // for surfacing in agent context
-	ProjectDescription string                   `json:"project_description,omitempty"` // durable project-level context injected into the brief
-	ProjectArchived    bool                     `json:"project_archived,omitempty"`    // project is archived: the brief tells the agent not to file new issues into it
-	ProjectResources   []ProjectResourceData    `json:"project_resources,omitempty"`   // resources attached to the project
-	CreatedAt          string                   `json:"created_at"`
-	PriorSessionID     string                   `json:"prior_session_id,omitempty"` // session ID from a previous task on same issue
-	PriorWorkDir       string                   `json:"prior_work_dir,omitempty"`   // work_dir from a previous task on same issue
+	AppsGatewayToken   string                `json:"apps_gateway_token,omitempty"`
+	Repos              []RepoData            `json:"repos,omitempty"`
+	ProjectID          string                `json:"project_id,omitempty"`          // issue's project, when present
+	ProjectTitle       string                `json:"project_title,omitempty"`       // for surfacing in agent context
+	ProjectDescription string                `json:"project_description,omitempty"` // durable project-level context injected into the brief
+	ProjectArchived    bool                  `json:"project_archived,omitempty"`    // project is archived: the brief tells the agent not to file new issues into it
+	ProjectResources   []ProjectResourceData `json:"project_resources,omitempty"`   // resources attached to the project
+	CreatedAt          string                `json:"created_at"`
+	PriorSessionID     string                `json:"prior_session_id,omitempty"` // session ID from a previous task on same issue
+	PriorWorkDir       string                `json:"prior_work_dir,omitempty"`   // work_dir from a previous task on same issue
 	// ModelOverride snapshots the agent's persistent OpenClaw model override at
 	// claim time. Later config edits affect subsequent claims, not this payload.
 	// Mirrors internal/daemon/types.go with the same JSON name; empty for other
@@ -1534,6 +1539,8 @@ type CreateAgentRequest struct {
 	ConversationStarters []AgentConversationStarter `json:"conversation_starters"`
 	AvatarURL            *string                    `json:"avatar_url"`
 	RuntimeID            string                     `json:"runtime_id"`
+	RuntimeBindingMode   string                     `json:"runtime_binding_mode"`
+	RuntimeProvider      string                     `json:"runtime_provider"`
 	RuntimeConfig        any                        `json:"runtime_config"`
 	CustomEnv            map[string]string          `json:"custom_env"`
 	CustomArgs           []string                   `json:"custom_args"`
@@ -1644,7 +1651,34 @@ func (h *Handler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, fmt.Sprintf("description must be %d characters or fewer", maxAgentDescriptionLength))
 		return
 	}
-	if req.RuntimeID == "" {
+	if req.RuntimeBindingMode == "" {
+		req.RuntimeBindingMode = "fixed"
+	}
+	caller := req.RuntimeBindingMode == service.RuntimeBindingCaller
+	switch req.RuntimeBindingMode {
+	case service.RuntimeBindingCaller:
+		if !h.FeatureFlags.IsEnabled(r.Context(), featureflags.CallerRuntimeBinding, false) {
+			writeError(w, http.StatusBadRequest, "caller runtime binding is unavailable")
+			return
+		}
+		if isMachineCredentialActor(r) {
+			writeError(w, http.StatusForbidden, "caller-bound agents must be created by a member")
+			return
+		}
+		if req.RuntimeID != "" || (!agent.IsSupportedType(req.RuntimeProvider) && !agent.IsBuiltinRuntime(req.RuntimeProvider)) {
+			writeError(w, http.StatusBadRequest, "caller binding requires a local runtime_provider and no runtime_id")
+			return
+		}
+	case "fixed":
+		if req.RuntimeProvider != "" {
+			writeError(w, http.StatusBadRequest, "runtime_provider requires caller binding")
+			return
+		}
+	default:
+		writeError(w, http.StatusBadRequest, "invalid runtime_binding_mode")
+		return
+	}
+	if !caller && req.RuntimeID == "" {
 		writeError(w, http.StatusBadRequest, "runtime_id is required")
 		return
 	}
@@ -1661,9 +1695,13 @@ func (h *Handler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	runtimeUUID, ok := parseUUIDOrBadRequest(w, req.RuntimeID, "runtime_id")
-	if !ok {
-		return
+	var runtimeUUID pgtype.UUID
+	if !caller {
+		var ok bool
+		runtimeUUID, ok = parseUUIDOrBadRequest(w, req.RuntimeID, "runtime_id")
+		if !ok {
+			return
+		}
 	}
 	wsUUID, ok := parseUUIDOrBadRequest(w, workspaceID, "workspace id")
 	if !ok {
@@ -1681,22 +1719,23 @@ func (h *Handler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, permErr.Error())
 		return
 	}
-	runtime, err := h.Queries.GetAgentRuntimeForWorkspace(r.Context(), db.GetAgentRuntimeForWorkspaceParams{
-		ID:          runtimeUUID,
-		WorkspaceID: wsUUID,
-	})
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid runtime_id")
-		return
-	}
-
 	member, ok := h.workspaceMember(w, r, workspaceID)
 	if !ok {
 		return
 	}
-	if !h.canUseRuntimeForAgent(r, member, runtime) {
-		writeError(w, http.StatusForbidden, "this runtime is private; ask its owner to grant you access before creating agents")
-		return
+	runtime := db.AgentRuntime{Provider: req.RuntimeProvider, RuntimeMode: "local"}
+	if !caller {
+		runtime, err = h.Queries.GetAgentRuntimeForWorkspace(r.Context(), db.GetAgentRuntimeForWorkspaceParams{
+			ID: runtimeUUID, WorkspaceID: wsUUID,
+		})
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid runtime_id")
+			return
+		}
+		if !h.canUseRuntimeForAgent(r, member, runtime) {
+			writeError(w, http.StatusForbidden, "this runtime is private; ask its owner to grant you access before creating agents")
+			return
+		}
 	}
 
 	if err := agent.ValidateCustomArgs(runtime.Provider, req.CustomArgs); err != nil {
@@ -1870,14 +1909,16 @@ func (h *Handler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	runtime, err = qtx.LockAgentRuntimeForAccessChange(r.Context(), runtimeUUID)
-	if err != nil || runtime.WorkspaceID != wsUUID {
-		writeError(w, http.StatusBadRequest, "invalid runtime_id")
-		return
-	}
-	if !h.canUseRuntimeForAgent(r, member, runtime) {
-		writeError(w, http.StatusForbidden, "this runtime is private; ask its owner to grant you access before creating agents")
-		return
+	if !caller {
+		runtime, err = qtx.LockAgentRuntimeForAccessChange(r.Context(), runtimeUUID)
+		if err != nil || runtime.WorkspaceID != wsUUID {
+			writeError(w, http.StatusBadRequest, "invalid runtime_id")
+			return
+		}
+		if !h.canUseRuntimeForAgent(r, member, runtime) {
+			writeError(w, http.StatusForbidden, "this runtime is private; ask its owner to grant you access before creating agents")
+			return
+		}
 	}
 
 	created, err := qtx.CreateAgent(r.Context(), db.CreateAgentParams{
@@ -1889,6 +1930,8 @@ func (h *Handler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 		RuntimeMode:              runtime.RuntimeMode,
 		RuntimeConfig:            rc,
 		RuntimeID:                runtime.ID,
+		RuntimeBindingMode:       pgtype.Text{String: req.RuntimeBindingMode, Valid: true},
+		RuntimeProvider:          pgtype.Text{String: req.RuntimeProvider, Valid: caller},
 		Visibility:               perm.legacyVisibility(),
 		PermissionMode:           pgtype.Text{String: perm.mode, Valid: true},
 		MaxConcurrentTasks:       req.MaxConcurrentTasks,
@@ -2235,6 +2278,11 @@ func (h *Handler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if existing.RuntimeBindingMode == service.RuntimeBindingCaller && req.RuntimeID != nil {
+		writeError(w, http.StatusBadRequest, "caller agents cannot be assigned a fixed runtime")
+		return
+	}
+
 	// Hard-reject any attempt to write custom_env through the generic
 	// update endpoint. Silently dropping the field (which is what an
 	// `omitempty` field would do) was the pre-PR behaviour and led to
@@ -2355,7 +2403,7 @@ func (h *Handler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 	// request doesn't move the agent, we still need to load the *current*
 	// runtime to validate a thinking_level change. Resolve once and reuse.
 	targetRuntimeID := existing.RuntimeID
-	targetProvider := ""
+	targetProvider := existing.RuntimeProvider.String
 	if req.RuntimeID != nil {
 		runtimeUUID, ok := parseUUIDOrBadRequest(w, *req.RuntimeID, "runtime_id")
 		if !ok {

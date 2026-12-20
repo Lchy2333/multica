@@ -2748,7 +2748,10 @@ func (s *TaskService) sendDirectChatMessage(
 		if carrier.ArchivedAt.Valid {
 			return ErrChatTaskAgentArchived
 		}
-		if !carrier.RuntimeID.Valid {
+		if carrier.RuntimeBindingMode == RuntimeBindingCaller && (uploaderType != "member" || uploaderID != initiatorUserID) {
+			return ErrCallerNoOriginator
+		}
+		if !carrier.RuntimeID.Valid && carrier.RuntimeBindingMode != RuntimeBindingCaller {
 			return ErrChatTaskAgentNoRuntime
 		}
 
@@ -2787,11 +2790,15 @@ func (s *TaskService) sendDirectChatMessage(
 			// this stamp keep text-only skill hints. Retries copy the task context.
 			// A string-to-string map has no fallible JSON encoders.
 			chatContext, _ := json.Marshal(map[string]string{"chat_input_actor_type": uploaderType})
+			runtimeID, resolveErr := resolveTaskRuntime(ctx, qtx, carrier, attr.UserID)
+			if resolveErr != nil {
+				return resolveErr
+			}
 			task, err = qtx.CreateChatTask(ctx, db.CreateChatTaskParams{
 				Context:              chatContext,
 				ID:                   dbid.NewV7(),
 				AgentID:              session.AgentID,
-				RuntimeID:            carrier.RuntimeID,
+				RuntimeID:            runtimeID,
 				Priority:             2, // medium priority for chat; matches EnqueueChatTask
 				ChatSessionID:        session.ID,
 				InitiatorUserID:      initiatorUserID,
@@ -4135,7 +4142,7 @@ func (s *TaskService) claimTask(ctx context.Context, agentID, runtimeID pgtype.U
 		// loaded Agent before returning any payload. Runtime mutation paths settle
 		// the remaining queued rows: teardown and revocation cancel them, and
 		// UpdateAgent re-stamps them to the new runtime.
-		if runtimeID.Valid && agent.RuntimeID != runtimeID {
+		if runtimeID.Valid && agent.RuntimeBindingMode != RuntimeBindingCaller && agent.RuntimeID != runtimeID {
 			outcome = "runtime_mismatch"
 			return nil
 		}
