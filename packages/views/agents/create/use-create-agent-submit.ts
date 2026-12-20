@@ -46,6 +46,7 @@ export function classifyAgentCreateError(
 export function useCreateAgentSubmit(options: {
   draft: AgentDraft;
   runtimeId: string | null;
+  callerProvider?: string;
   /** Provider of `runtimeId`, so settings it cannot run are not submitted. */
   runtimeProvider?: string;
   squadId: string | null;
@@ -70,6 +71,7 @@ export function useCreateAgentSubmit(options: {
     draft,
     runtimeId,
     runtimeProvider,
+    callerProvider,
     squadId,
     template,
     duplicateSource,
@@ -77,7 +79,7 @@ export function useCreateAgentSubmit(options: {
   } = options;
 
   const create = async () => {
-    if (!runtimeId || creating) return;
+    if ((!runtimeId && !callerProvider) || creating) return;
     setCreating(true);
     setNameError(null);
     setFormError(null);
@@ -85,7 +87,8 @@ export function useCreateAgentSubmit(options: {
       const agent = await api.createAgent(
         buildCreateAgentRequest({
           draft,
-          runtimeId,
+          runtimeId: runtimeId ?? "",
+          callerProvider,
           runtimeProvider,
           template,
           duplicateSource,

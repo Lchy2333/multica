@@ -263,6 +263,14 @@
     "discard_keep": "继续编辑",
     "discard_confirm": "放弃修改"
   },
+  "runtime_binding": {
+    "label": "运行时绑定",
+    "fixed": "固定绑定",
+    "caller": "按触发者绑定",
+    "provider": "运行时类型",
+    "choose_provider": "选择运行时类型",
+    "caller_hint": "任务触发时，Multica 会在触发者名下选择匹配类型的在线运行时。"
+  },
   "creation_studio": {
     "title": "创建智能体",
     "squad_title": "为小队创建智能体",

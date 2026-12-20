@@ -263,6 +263,14 @@
     "discard_keep": "繼續編輯",
     "discard_confirm": "放棄修改"
   },
+  "runtime_binding": {
+    "label": "執行階段綁定",
+    "fixed": "固定綁定",
+    "caller": "依觸發者綁定",
+    "provider": "執行階段類型",
+    "choose_provider": "選擇執行階段類型",
+    "caller_hint": "任務觸發時，Multica 會從觸發者名下選擇符合類型且在線的執行階段。"
+  },
   "creation_studio": {
     "title": "建立 AI 代理",
     "squad_title": "為小隊建立 AI 代理",

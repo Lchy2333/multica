@@ -58,6 +58,7 @@ export function AgentConfigurationPanel({
   runtimeSwitchPending = false,
   runtimeSwitchInFlight = false,
   runtimeSummary,
+  callerBound = false,
 }: {
   draft: AgentDraft;
   onChange: (draft: AgentDraft) => void;
@@ -81,12 +82,13 @@ export function AgentConfigurationPanel({
   /** Replaces the runtime picker when the runtime was chosen in an earlier
    *  step and changing it means going back there. */
   runtimeSummary?: ReactNode;
+  callerBound?: boolean;
 }) {
   const { t } = useT("agents");
   const conversationStartersSupported = useConfigStore(
     (state) => state.agentConversationStartersSupported,
   );
-  const selectedRuntime =
+  const selectedRuntime = callerBound ? null :
     runtimes.find((runtime) => runtime.id === draft.runtimeId) ?? null;
   const set = <K extends keyof AgentDraft>(key: K, value: AgentDraft[K]) =>
     onChange({ ...draft, [key]: value });
@@ -229,11 +231,11 @@ export function AgentConfigurationPanel({
 
       <SettingsSection
         title={t(($) => $.creation_studio.sections.execution)}
-        description={t(($) => $.creation_studio.sections.execution_hint)}
+        description={callerBound ? undefined : t(($) => $.creation_studio.sections.execution_hint)}
       >
         <SettingsCard>
           <div
-            className={cn("grid gap-4 px-4 py-4", !compact && "sm:grid-cols-2")}
+            className={cn("grid gap-4 px-4 py-4", !compact && !callerBound && "sm:grid-cols-2")}
           >
             <div className="min-w-0">
               {runtimeSummary ?? (
@@ -257,7 +259,7 @@ export function AgentConfigurationPanel({
                 </p>
               )}
             </div>
-            {qoderRuntime ? (
+            {callerBound ? null : qoderRuntime ? (
               <QoderAgentSelect
                 value={draft.qoderAgentId}
                 onChange={(value) => set("qoderAgentId", value)}
@@ -285,12 +287,12 @@ export function AgentConfigurationPanel({
               already set and needs clearing), so an offline runtime, a failed
               discovery or an empty model shows nothing instead of an input
               that cannot be honoured. */}
-          <AgentExecutionOverrides
+          {!callerBound && <AgentExecutionOverrides
             draft={draft}
             runtime={selectedRuntime}
             disabled={runtimeLocked}
             onChange={onChange}
-          />
+          />}
         </SettingsCard>
       </SettingsSection>
 

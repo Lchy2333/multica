@@ -122,6 +122,23 @@ describe("ApiClient agent conversation-starter compatibility", () => {
   });
 });
 
+describe("ApiClient agent runtime binding", () => {
+  it("normalizes unknown modes and malformed caller metadata in lists", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+      new Response(JSON.stringify([
+        { id: "caller", runtime_binding_mode: "caller", runtime_provider: "codex" },
+        { id: "future", runtime_binding_mode: "new-mode" },
+        { id: "malformed", runtime_binding_mode: "caller", runtime_provider: 42 },
+      ]), { headers: { "Content-Type": "application/json" } }),
+    ));
+    const agents = await new ApiClient("https://api.example.test").listAgents();
+    expect(agents[0]).toMatchObject({ runtime_binding_mode: "caller", runtime_provider: "codex" });
+    expect(agents[1]?.runtime_binding_mode).toBeUndefined();
+    expect(agents[2]?.runtime_binding_mode).toBe("fixed");
+    expect(agents[2]?.runtime_provider).toBeUndefined();
+  });
+});
+
 describe("ApiClient edit guards", () => {
   it("serializes field baselines for issue and comment writes", async () => {
     const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(

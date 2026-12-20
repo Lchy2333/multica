@@ -100,6 +100,29 @@ beforeEach(() => {
 });
 
 describe("useCreateAgentSubmit cache handoff", () => {
+  it("submits a caller provider without a fixed runtime or restored execution overrides", async () => {
+    const queryClient = new QueryClient();
+    const { result } = renderHook(
+      () => useCreateAgentSubmit({
+        draft: { ...EMPTY_AGENT_DRAFT, name: "Caller", model: "stale", qoderAgentId: "stale" },
+        runtimeId: null,
+        callerProvider: "opencode",
+        squadId: null,
+      }),
+      { wrapper: wrapper(queryClient) },
+    );
+    await act(async () => result.current.create());
+    const request = mockCreateAgent.mock.calls[0]?.[0];
+    expect(request).toMatchObject({
+      name: "Caller",
+      runtime_binding_mode: "caller",
+      runtime_provider: "opencode",
+    });
+    expect(request).not.toHaveProperty("runtime_id");
+    expect(request).not.toHaveProperty("model");
+    expect(request).not.toHaveProperty("runtime_config");
+  });
+
   it("hydrates list and detail before navigating without awaiting reconciliation", async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },

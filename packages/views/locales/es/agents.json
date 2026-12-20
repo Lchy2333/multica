@@ -251,6 +251,14 @@
     "discard_confirm": "Descartar cambios",
     "qoder_agent": "Qoder Cloud Agents"
   },
+  "runtime_binding": {
+    "label": "Vinculación del entorno de ejecución",
+    "fixed": "Vinculación fija",
+    "caller": "Vincular a quien inicia la tarea",
+    "provider": "Proveedor",
+    "choose_provider": "Seleccionar un proveedor",
+    "caller_hint": "Al iniciar una tarea, Multica selecciona un entorno en línea de este proveedor que pertenezca a quien la inició."
+  },
   "creation_studio": {
     "title": "Crear un agente",
     "squad_title": "Crear un agente para este squad",

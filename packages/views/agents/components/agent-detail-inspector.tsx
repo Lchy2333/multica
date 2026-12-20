@@ -16,6 +16,7 @@ import {
 } from "@multica/core/agents";
 import { useAuthStore } from "@multica/core/auth";
 import { useConfigStore } from "@multica/core/config";
+import { providerDisplayName } from "@multica/core/runtimes";
 import { getCurrentWsId } from "@multica/core/platform";
 import { isImeComposing } from "@multica/core/utils";
 import { Input } from "@multica/ui/components/ui/input";
@@ -389,7 +390,13 @@ export function AgentDetailInspector({
             }
           >
             <SettingsCard>
-              <SettingsRow
+              {agent.runtime_binding_mode === "caller" ? (
+                <SettingsRow label={t(($) => $.runtime_binding.label)}>
+                  <span className="text-label">
+                    {t(($) => $.runtime_binding.caller)} · {providerDisplayName(agent.runtime_provider ?? "")}
+                  </span>
+                </SettingsRow>
+              ) : <SettingsRow
                 label={t(($) => $.inspector.prop_runtime)}
                 size="select-wide"
               >
@@ -403,8 +410,8 @@ export function AgentDetailInspector({
                   canEdit={canEdit && !qoderRuntime}
                   onChange={changeRuntime}
                 />
-              </SettingsRow>
-              {qoderRuntime ? null : (
+              </SettingsRow>}
+              {qoderRuntime || agent.runtime_binding_mode === "caller" ? null : (
                 <>
                   <SettingsRow
                     label={t(($) => $.inspector.prop_model)}

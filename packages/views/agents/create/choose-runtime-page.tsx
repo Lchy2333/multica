@@ -1,9 +1,15 @@
 "use client";
 
+import { motion } from "motion/react";
+import { useReducedMotion } from "@multica/core/appearance";
+import { UI_EASE_OUT, UI_MOTION_DURATION } from "@multica/ui/lib/motion";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, Search } from "@multica/ui/icons";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { agentBuilderSessionListOptions } from "@multica/core/agents";
+import { useFeatureEnabled } from "@multica/core/config";
+import { CALLER_RUNTIME_BINDING_FLAG } from "@multica/core/feature-flags";
+import { providerDisplayName } from "@multica/core/runtimes";
 import { useAuthStore } from "@multica/core/auth";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths } from "@multica/core/paths";
@@ -13,6 +19,7 @@ import { memberListOptions } from "@multica/core/workspace/queries";
 import { isImeComposing } from "@multica/core/utils";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@multica/ui/components/ui/select";
 import { Kbd } from "@multica/ui/components/ui/kbd";
 import { useBackOrReplace, useNavigation } from "../../navigation";
 import { useT } from "../../i18n";
@@ -20,6 +27,7 @@ import { ConnectRemoteDialog } from "../../runtimes/components/connect-remote-di
 import { RemoteRuntimeDialog } from "../../runtimes/components/remote-runtime-dialog";
 import { QODER_RUNTIME_LOCATOR } from "../../runtimes/components/qoder-detail-page";
 import { buildRuntimeMachines } from "../../runtimes/components/runtime-machines";
+import { callerProviderOptions, callerProviderParam } from "./caller-providers";
 import { CreateFlowFooter } from "./create-agent-footer";
 import { AgentCreateShell } from "./create-shell";
 import { buildRuntimeChoiceGroups, type HarnessOption } from "./runtime-choice";
@@ -61,6 +69,12 @@ export function ChooseRuntimePage({
   const backOrReplace = useBackOrReplace();
   const squadId = navigation.searchParams.get("squad");
   const runtimeParam = navigation.searchParams.get("runtime");
+  const reducedMotion = useReducedMotion();
+  const callerEnabled = useFeatureEnabled(CALLER_RUNTIME_BINDING_FLAG);
+  const initialProvider = callerProviderParam(navigation.searchParams.get("provider"));
+  const [bindingMode, setBindingMode] = useState<"fixed" | "caller">(initialProvider ? "caller" : "fixed");
+  const [callerProvider, setCallerProvider] = useState<string | null>(initialProvider);
+  const caller = callerEnabled && bindingMode === "caller";
   const currentUserId = useAuthStore((state) => state.user?.id ?? null);
 
   const { data: runtimes = [], isLoading: runtimesLoading } = useQuery(
@@ -127,6 +141,7 @@ export function ChooseRuntimePage({
   }, [runtimeParam, runtimesLoading, options, qoderRuntime]);
 
   useEffect(() => {
+    if (caller) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target as HTMLElement | null;
@@ -136,7 +151,7 @@ export function ChooseRuntimePage({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [caller]);
 
   // A fresh connection registers its runtime asynchronously; keep the list
   // current while Qoder starts, and select it once it can take tasks.
@@ -169,21 +184,26 @@ export function ChooseRuntimePage({
         ? selected.option.runtime.id
         : null;
 
-  const goNext = (runtimeId: string) =>
+  const canContinue = caller ? !!callerProvider : !!nextRuntimeId;
+  const goNext = () => {
+    if (!canContinue) return;
     navigation.push(
       createPathWithParams(paths.newAgentManual(), {
         squad: squadId,
-        runtime: runtimeId,
+        runtime: caller ? null : nextRuntimeId,
+        provider: caller ? callerProvider : null,
       }),
     );
+  };
 
   const resumeSession = (sessionId: string) =>
     navigation.push(
       createPathWithParams(paths.newAgentAiSession(sessionId), { squad: squadId }),
     );
 
-  const summary =
-    selection?.kind === "qoder"
+  const summary = caller
+    ? callerProvider && providerDisplayName(callerProvider)
+    : selection?.kind === "qoder"
       ? "Qoder Cloud Agents"
       : selected
         ? `${selected.option.label} · ${selected.where}`
@@ -206,7 +226,7 @@ export function ChooseRuntimePage({
             <h2 className="min-w-0 text-balance text-title font-semibold tracking-tight">
               {t(($) => $.creation_studio.runtime_step.title)}
             </h2>
-            <div className="relative w-full sm:w-60">
+            {!caller && <div className="relative w-full sm:w-60">
               <Search
                 aria-hidden="true"
                 className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
@@ -227,8 +247,19 @@ export function ChooseRuntimePage({
               <Kbd aria-hidden="true" compact className="absolute right-2 top-1/2 -translate-y-1/2">
                 /
               </Kbd>
-            </div>
+            </div>}
           </div>
+
+          {callerEnabled && (
+            <div className="mt-5 flex flex-wrap gap-2" role="group" aria-label={t(($) => $.runtime_binding.label)}>
+              <Button type="button" variant={caller ? "outline" : "secondary"} aria-pressed={!caller} onClick={() => setBindingMode("fixed")}>
+                {t(($) => $.runtime_binding.fixed)}
+              </Button>
+              <Button type="button" variant={caller ? "secondary" : "outline"} aria-pressed={caller} onClick={() => setBindingMode("caller")}>
+                {t(($) => $.runtime_binding.caller)}
+              </Button>
+            </div>
+          )}
 
           {sessions.length > 0 ? (
             <div className="mt-6">
@@ -236,8 +267,31 @@ export function ChooseRuntimePage({
             </div>
           ) : null}
 
-          <div className="mt-5">
-            <RuntimeChoiceList
+          <motion.div
+            key={caller ? "caller" : "fixed"}
+            className="mt-5"
+            initial={callerEnabled && !reducedMotion ? { opacity: 0 } : false}
+            animate={{ opacity: 1 }}
+            transition={{ duration: UI_MOTION_DURATION.fast, ease: UI_EASE_OUT }}
+          >
+            {caller ? (
+              <div className="space-y-2 rounded-lg border bg-card p-4">
+                <label htmlFor="caller-runtime-provider" className="text-label font-medium">
+                  {t(($) => $.runtime_binding.provider)}
+                </label>
+                <Select<string> items={callerProviderOptions} value={callerProvider} onValueChange={setCallerProvider}>
+                  <SelectTrigger id="caller-runtime-provider" className="w-full sm:w-72">
+                    <SelectValue placeholder={t(($) => $.runtime_binding.choose_provider)} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {callerProviderOptions.map(({ value, label }) => (
+                      <SelectItem key={value} value={value}>{label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-caption text-muted-foreground">{t(($) => $.runtime_binding.caller_hint)}</p>
+              </div>
+            ) : <RuntimeChoiceList
               local={groups.local}
               localAvailable={hasLocalMachine}
               localStarting={bootstrapping}
@@ -267,8 +321,8 @@ export function ChooseRuntimePage({
                 navigation.push(paths.runtimeDetail(QODER_RUNTIME_LOCATOR))
               }
               onAddRemote={() => setShowConnectRemote(true)}
-            />
-          </div>
+            />}
+          </motion.div>
         </div>
       </main>
       <CreateFlowFooter
@@ -285,7 +339,7 @@ export function ChooseRuntimePage({
         <Button variant="ghost" onClick={() => backOrReplace(paths.agents())}>
           {t(($) => $.creation_studio.runtime_step.cancel)}
         </Button>
-        <Button disabled={!nextRuntimeId} onClick={() => nextRuntimeId && goNext(nextRuntimeId)}>
+        <Button disabled={!canContinue} onClick={goNext}>
           {t(($) => $.creation_studio.runtime_step.next)}
           <ChevronRight aria-hidden="true" className="size-3.5" />
         </Button>

@@ -1438,14 +1438,14 @@ export function createMentionSuggestion(
         id: a.id,
         label: a.name,
         type: "agent" as const,
-        disabledReason: isAgentRuntimeBound(a)
+        disabledReason: (a.runtime_binding_mode === "caller" || isAgentRuntimeBound(a))
           ? undefined
           : ("agent_runtime_required" as const),
       }));
     const activeAgentRuntimeBinding = new Map(
       agents
         .filter((agent) => !agent.archived_at)
-        .map((agent) => [agent.id, isAgentRuntimeBound(agent)]),
+        .map((agent) => [agent.id, agent.runtime_binding_mode === "caller" || isAgentRuntimeBound(agent)]),
     );
 
     const squadItems: MentionItem[] = squads

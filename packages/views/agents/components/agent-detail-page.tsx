@@ -439,6 +439,7 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
   }
 
   const isArchived = !!agent.archived_at;
+  const callerBound = agent.runtime_binding_mode === "caller";
   const runtimeBound = isAgentRuntimeBound(agent);
   const runtime = runtimeBound
     ? runtimes.find((r) => r.id === agent.runtime_id) ?? null
@@ -471,12 +472,16 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
       toast.error(t(($) => $.detail.dm_no_permission_toast));
       return;
     }
-    if (!runtimeBound) {
+    if (!runtimeBound && !callerBound) {
       e.preventDefault();
       toast.error(t(($) => $.detail.runtime_required_toast));
     }
   };
   const handleAssign = () => {
+    if (callerBound) {
+      useModalStore.getState().open("create-issue", { assignee_type: "agent", assignee_id: agent.id });
+      return;
+    }
     if (!runtimeBound) {
       toast.error(t(($) => $.detail.runtime_required_toast));
       return;
@@ -623,7 +628,7 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
         {t(($) => $.detail.archived_banner)}
       </Notice>
     ),
-    !isArchived && !runtimeBound && (
+    !isArchived && !runtimeBound && !callerBound && (
       <Notice
         key="runtime"
         tone="warning"
@@ -683,7 +688,7 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
         <div className={OBJECT_PAGE_BODY}>
           <div className="space-y-4">
             <ObjectIdentity
-              media={<AgentMark agent={agent} presence={presence} />}
+              media={<AgentMark agent={agent} presence={callerBound ? null : presence} />}
               title={agent.name}
               description={agent.description || undefined}
               trailing={

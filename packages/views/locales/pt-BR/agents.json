@@ -276,6 +276,14 @@
     "discard_keep": "Continuar editando",
     "discard_confirm": "Descartar alterações"
   },
+  "runtime_binding": {
+    "label": "Vínculo do ambiente de execução",
+    "fixed": "Vínculo fixo",
+    "caller": "Vincular a quem inicia a tarefa",
+    "provider": "Provedor",
+    "choose_provider": "Selecionar um provedor",
+    "caller_hint": "Ao iniciar uma tarefa, o Multica escolhe um ambiente online deste provedor que pertence a quem a iniciou."
+  },
   "creation_studio": {
     "title": "Criar um agente",
     "squad_title": "Criar um agente para este squad",

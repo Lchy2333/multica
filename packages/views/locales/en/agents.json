@@ -276,6 +276,14 @@
     "discard_keep": "Keep editing",
     "discard_confirm": "Discard changes"
   },
+  "runtime_binding": {
+    "label": "Runtime binding",
+    "fixed": "Fixed binding",
+    "caller": "Bind to caller",
+    "provider": "Provider",
+    "choose_provider": "Select a provider",
+    "caller_hint": "At run time, Multica selects an online runtime for this provider owned by the person who triggered the task."
+  },
   "creation_studio": {
     "title": "Create an agent",
     "squad_title": "Create an agent for this squad",

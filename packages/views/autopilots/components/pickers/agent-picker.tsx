@@ -129,7 +129,7 @@ export function AgentPicker({
           {filteredAgents.length > 0 && (
             <PickerSection label={t(($) => $.agent_picker.agents_group)}>
               {filteredAgents.map((a) => {
-                const runtimeBound = isAgentRuntimeBound(a);
+                const runtimeBound = a.runtime_binding_mode === "caller" || isAgentRuntimeBound(a);
                 return (
                   <PickerItem
                     key={a.id}

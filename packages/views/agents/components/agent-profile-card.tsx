@@ -6,6 +6,7 @@ import { useAgentPresenceDetail } from "@multica/core/agents";
 import { useWorkspaceId } from "@multica/core/hooks";
 import {
   deriveRuntimeHealth,
+  providerDisplayName,
   runtimeDisplayLabel,
   type RuntimeHealth,
 } from "@multica/core/runtimes";
@@ -190,6 +191,16 @@ function RuntimeRow({
   runtime: AgentRuntime | null;
 }) {
   const { t } = useT("agents");
+  if (agent.runtime_binding_mode === "caller" && agent.runtime_provider) {
+    return (
+      <div className="flex items-center gap-1.5">
+        <span className="w-12 shrink-0 text-muted-foreground">{t(($) => $.profile_card.runtime_label)}</span>
+        <span className="min-w-0 truncate">
+          {t(($) => $.runtime_binding.caller)} · {providerDisplayName(agent.runtime_provider)}
+        </span>
+      </div>
+    );
+  }
   const isCloud = agent.runtime_mode === "cloud";
   const health: RuntimeHealth = isCloud
     ? "online"

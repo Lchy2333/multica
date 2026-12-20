@@ -256,7 +256,7 @@ function useAssigneeChoices(filter: string) {
   const assignableAgents = agents.filter(
     (a) =>
       !a.archived_at &&
-      isAgentRuntimeBound(a) &&
+      (a.runtime_binding_mode === "caller" || isAgentRuntimeBound(a)) &&
       canAssignAgentToIssue(a, { userId: user?.id ?? null, role }).allowed,
   );
   const assignableAgentIds = new Set(assignableAgents.map((a) => a.id));

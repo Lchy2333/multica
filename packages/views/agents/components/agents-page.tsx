@@ -37,7 +37,7 @@ import {
   agentListOptions,
   memberListOptions,
 } from "@multica/core/workspace/queries";
-import { runtimeDisplayLabel, runtimeListOptions } from "@multica/core/runtimes";
+import { providerDisplayName, runtimeDisplayLabel, runtimeListOptions } from "@multica/core/runtimes";
 import { Button } from "@multica/ui/components/ui/button";
 import {
   Tooltip,
@@ -261,6 +261,7 @@ function StatusCell({ row }: { row: AgentListRow }) {
   const { t } = useT("agents");
   const { agent, presence } = row;
   if (agent.archived_at) return <span>{t(($) => $.row.archived)}</span>;
+  if (agent.runtime_binding_mode === "caller") return <CollectionEmptyValue />;
   if (!isAgentRuntimeBound(agent)) {
     return (
       <>
@@ -331,6 +332,19 @@ export function AccessCell({ row }: { row: AgentListRow }) {
 
 function RuntimeCell({ row }: { row: AgentListRow }) {
   const { t } = useT("agents");
+  const { runtime_binding_mode, runtime_provider } = row.agent;
+  if (runtime_binding_mode === "caller" && runtime_provider) {
+    const binding = t(($) => $.runtime_binding.caller);
+    const provider = providerDisplayName(runtime_provider);
+    return (
+      <>
+        <ProviderLogo provider={runtime_provider} className="size-3.5 shrink-0" />
+        <TruncatedTooltip content={`${binding} · ${provider}`}>
+          <span className="min-w-0 truncate">{binding} · {provider}</span>
+        </TruncatedTooltip>
+      </>
+    );
+  }
   if (!isAgentRuntimeBound(row.agent)) {
     return (
       <span className="truncate text-warning">
@@ -339,13 +353,17 @@ function RuntimeCell({ row }: { row: AgentListRow }) {
     );
   }
   const runtime = row.runtime;
-  if (!runtime) return <CollectionEmptyValue />;
+  const binding = t(($) => $.runtime_binding.fixed);
+  if (!runtime) return <span className="truncate">{binding}</span>;
+  const label = runtimeDisplayLabel(runtime);
   // Provider mark before the label: scanning this column for "which of these
   // run on Codex" is a shape match, not a read.
   return (
     <>
       <ProviderLogo provider={runtime.provider} className="h-3.5 w-3.5 shrink-0" />
-      <span className="min-w-0 truncate">{runtimeDisplayLabel(runtime)}</span>
+      <TruncatedTooltip content={`${binding} · ${label}`}>
+        <span className="min-w-0 truncate">{binding} · {label}</span>
+      </TruncatedTooltip>
     </>
   );
 }
@@ -594,7 +612,7 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
       {
         key: "runtime",
         header: t(($) => $.columns.runtime),
-        width: 152,
+        width: 192,
         hideable: true,
         cell: (row) => <RuntimeCell row={row} />,
       },

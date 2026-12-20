@@ -79,6 +79,7 @@ export function useCreateAgentForm(options?: {
    * MUL-5163 presented runtime A while every message ran on B.
    */
   runtimeSeed?: RuntimeSeed;
+  callerProvider?: string;
 }): CreateAgentForm {
   const wsId = useWorkspaceId();
   const currentUser = useAuthStore((state) => state.user);
@@ -140,8 +141,10 @@ export function useCreateAgentForm(options?: {
       ),
     [currentUserId, runtimes],
   );
-  const selectedRuntime =
-    runtimes.find((runtime) => runtime.id === draft.runtimeId) ?? null;
+  const callerProvider = options?.callerProvider;
+  const selectedRuntime = callerProvider
+    ? null
+    : runtimes.find((runtime) => runtime.id === draft.runtimeId) ?? null;
 
   // Seeds the picker so a draft is submittable without a manual selection.
   // Only fills an empty slot: once the draft names a runtime — chosen by the
@@ -156,11 +159,11 @@ export function useCreateAgentForm(options?: {
   const seedRuntimeId = seed.runtimeId;
   const fallbackToFirstUsable = seed.fallbackToFirstUsable !== false;
   useEffect(() => {
-    if (draft.runtimeId || !seedReady) return;
+    if (callerProvider || draft.runtimeId || !seedReady) return;
     const next = seedRuntimeId || (fallbackToFirstUsable ? usableRuntimes[0]?.id : "") || "";
     if (!next) return;
     setDraft((current) => ({ ...current, runtimeId: next }));
-  }, [draft.runtimeId, seedReady, seedRuntimeId, fallbackToFirstUsable, usableRuntimes]);
+  }, [callerProvider, draft.runtimeId, seedReady, seedRuntimeId, fallbackToFirstUsable, usableRuntimes]);
 
   const accessInvalid =
     draft.permissionScope === "members" &&
@@ -187,9 +190,10 @@ export function useCreateAgentForm(options?: {
     workspaceSkills,
     currentUserId,
     draftReady:
-      selectedRuntime != null &&
-      isRuntimeUsableForUser(selectedRuntime, currentUserId) &&
-      (selectedRuntime.provider !== "qoder_cloud" || !!draft.qoderAgentId) &&
+      (!!callerProvider ||
+        (selectedRuntime != null &&
+          isRuntimeUsableForUser(selectedRuntime, currentUserId) &&
+          (selectedRuntime.provider !== "qoder_cloud" || !!draft.qoderAgentId))) &&
       isDraftDescriptionWithinLimit(draft.description) &&
       !accessInvalid &&
       !conversationStartersInvalid,

@@ -9,10 +9,12 @@ import {
   restrictedSkillsLeftOut,
   toStoredAgentDraft,
 } from "@multica/core/agents";
+import { useFeatureEnabled } from "@multica/core/config";
+import { CALLER_RUNTIME_BINDING_FLAG } from "@multica/core/feature-flags";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { usePaidFeatureAccess } from "@multica/core/billing";
 import { useWorkspacePaths } from "@multica/core/paths";
-import { runtimeDisplayLabel } from "@multica/core/runtimes";
+import { providerDisplayName, runtimeDisplayLabel } from "@multica/core/runtimes";
 import type { RuntimeDevice } from "@multica/core/types";
 import { agentListOptions } from "@multica/core/workspace/queries";
 import { Button } from "@multica/ui/components/ui/button";
@@ -22,6 +24,7 @@ import { useT } from "../../i18n";
 import { ProviderLogo } from "../../runtimes/components/provider-logo";
 import { splitRuntimeName } from "../../runtimes/components/runtime-machines";
 import { AgentConfigurationPanel } from "./agent-configuration-panel";
+import { callerProviderParam } from "./caller-providers";
 import { CreateAgentFooter } from "./create-agent-footer";
 import { AgentCreateChip, AgentCreateShell } from "./create-shell";
 import { createPathWithParams } from "./squad-param";
@@ -51,12 +54,14 @@ export function ManualCreateAgentPage() {
   const backOrReplace = useBackOrReplace();
   const duplicateId = navigation.searchParams.get("duplicate");
   const squadId = navigation.searchParams.get("squad");
-  const runtimeParam = duplicateId ? null : navigation.searchParams.get("runtime");
+  const callerEnabled = useFeatureEnabled(CALLER_RUNTIME_BINDING_FLAG);
+  const callerProvider = duplicateId ? null : callerProviderParam(navigation.searchParams.get("provider"));
+  const runtimeParam = duplicateId || callerProvider ? null : navigation.searchParams.get("runtime");
   // On desktop the location is the tab's URL, and it moves to the done page
   // while this route is still mounted. Its missing `?runtime=` is not a
   // skipped step 1; redirecting on it threw the user back there.
   const onThisRoute = navigation.pathname === paths.newAgentManual();
-  const needsRuntime = onThisRoute && !duplicateId && !runtimeParam;
+  const needsRuntime = onThisRoute && !duplicateId && !runtimeParam && !callerProvider;
 
   useEffect(() => {
     if (needsRuntime) {
@@ -66,6 +71,7 @@ export function ManualCreateAgentPage() {
 
   const form = useCreateAgentForm({
     runtimeSeed: { ready: !needsRuntime, runtimeId: runtimeParam ?? "" },
+    callerProvider: callerProvider ?? undefined,
   });
   const { data: agents = [] } = useQuery(agentListOptions(wsId));
   const duplicateAgent = duplicateId
@@ -120,6 +126,7 @@ export function ManualCreateAgentPage() {
     draft: form.draft,
     runtimeId: form.selectedRuntime?.id ?? null,
     runtimeProvider: form.selectedRuntime?.provider,
+    callerProvider: callerEnabled ? callerProvider ?? undefined : undefined,
     squadId,
     duplicateSource: duplicateAgent,
     // The work is committed; leaving it stored would hand the finished agent's
@@ -132,7 +139,8 @@ export function ManualCreateAgentPage() {
     navigation.replace(
       createPathWithParams(paths.newAgent(), {
         squad: squadId,
-        runtime: form.draft.runtimeId || runtimeParam,
+        runtime: callerProvider ? null : form.draft.runtimeId || runtimeParam,
+        provider: callerProvider,
       }),
     );
 
@@ -147,7 +155,7 @@ export function ManualCreateAgentPage() {
   // Hands the current draft to a builder conversation on the same runtime.
   const [startingAi, setStartingAi] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
-  const runtime = form.selectedRuntime;
+  const runtime = callerProvider ? null : form.selectedRuntime;
   const canAskAi =
     !!runtime && runtime.runtime_mode !== "cloud" && runtime.status === "online";
   const askAi = async () => {
@@ -184,7 +192,7 @@ export function ManualCreateAgentPage() {
   };
 
   const canCreate =
-    form.draft.name.trim().length > 0 && form.draftReady && !submit.creating;
+    form.draft.name.trim().length > 0 && form.draftReady && (!callerProvider || callerEnabled) && !submit.creating;
 
   if (needsRuntime) return null;
 
@@ -269,8 +277,18 @@ export function ManualCreateAgentPage() {
               submit.clearNameError();
               form.setDraft((current) => ({ ...current, name }));
             }}
+            callerBound={!!callerProvider}
             runtimeSummary={
-              duplicateId ? undefined : (
+              callerProvider ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-label font-medium">
+                    {t(($) => $.runtime_binding.caller)} · {providerDisplayName(callerProvider)}
+                  </span>
+                  <Button variant="ghost" size="sm" onClick={changeRuntime}>
+                    {t(($) => $.creation_studio.change_runtime)}
+                  </Button>
+                </div>
+              ) : duplicateId ? undefined : (
                 <RuntimeSummaryCard
                   runtime={runtime}
                   loading={form.runtimesLoading}

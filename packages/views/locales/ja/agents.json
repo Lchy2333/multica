@@ -886,6 +886,14 @@
     "section_owner": "オーナー",
     "section_model": "モデル"
   },
+  "runtime_binding": {
+    "label": "ランタイムの関連付け",
+    "fixed": "固定",
+    "caller": "実行者に合わせる",
+    "provider": "プロバイダー",
+    "choose_provider": "プロバイダーを選択",
+    "caller_hint": "タスクが開始されると、Multica は実行者が所有する、指定プロバイダーのオンラインランタイムを選びます。"
+  },
   "creation_studio": {
     "title": "エージェントを作成",
     "squad_title": "このスクワッド用のエージェントを作成",

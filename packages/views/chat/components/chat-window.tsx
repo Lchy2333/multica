@@ -606,7 +606,7 @@ function AgentPickerItem({
   onSelect: (agent: Agent) => void;
 }) {
   const { t } = useT("chat");
-  const runtimeBound = isAgentRuntimeBound(agent);
+  const runtimeBound = agent.runtime_binding_mode === "caller" || isAgentRuntimeBound(agent);
   return (
     <PickerItem
       selected={isCurrent}

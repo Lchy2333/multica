@@ -368,7 +368,8 @@ export function useChatController(opts?: { isActive?: boolean }) {
     availableAgents.find((a) => a.id === selectedAgentId) ??
     availableAgents[0] ??
     null;
-  const isAgentRuntimeBound = !!activeAgent && hasAgentRuntime(activeAgent);
+  const callerBound = activeAgent?.runtime_binding_mode === "caller";
+  const isAgentRuntimeBound = !!activeAgent && (callerBound || hasAgentRuntime(activeAgent));
 
   // A session outlives the permission that created it. The agent can be flipped
   // to personal, change owner, or drop this member from its allow-list, and the
@@ -400,8 +401,10 @@ export function useChatController(opts?: { isActive?: boolean }) {
   const projectContextSupport = useChatProjectContextSupport(wsId, activeAgent);
 
   const presenceDetail = useAgentPresenceDetail(wsId, activeAgent?.id);
+  // Caller-bound chats select an eligible runtime on send. Fixed runtime
+  // presence cannot tell whether this caller can dispatch a message.
   const availability =
-    presenceDetail === "loading" ? undefined : presenceDetail.availability;
+    callerBound || presenceDetail === "loading" ? undefined : presenceDetail.availability;
 
   // Auto mark-as-read whenever the user is actively looking at a session with
   // unread state. `isActive` lets the caller say "my surface is on screen":

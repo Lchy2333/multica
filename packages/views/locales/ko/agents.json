@@ -886,6 +886,14 @@
     "section_owner": "소유자",
     "section_model": "모델"
   },
+  "runtime_binding": {
+    "label": "런타임 연결",
+    "fixed": "고정 연결",
+    "caller": "실행 요청자 기준",
+    "provider": "프로바이더",
+    "choose_provider": "프로바이더 선택",
+    "caller_hint": "작업이 시작되면 Multica에서 실행 요청자 소유의 해당 프로바이더 온라인 런타임을 선택합니다."
+  },
   "creation_studio": {
     "title": "에이전트 만들기",
     "squad_title": "이 스쿼드용 에이전트 만들기",

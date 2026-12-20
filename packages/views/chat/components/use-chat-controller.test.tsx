@@ -130,7 +130,9 @@ vi.mock("@multica/core/api", () => ({
 vi.mock("@multica/core/agents", () => ({
   isAgentRuntimeBound: (agent: { runtime_id: string; runtime_bound?: boolean }) =>
     agent.runtime_bound !== false && agent.runtime_id.length > 0,
-  useAgentPresenceDetail: () => ({ availability: "online" }),
+  useAgentPresenceDetail: (_wsId: string, agentId: string) => ({
+    availability: h.agents.find((agent) => agent.id === agentId)?.runtime_id === "" ? "offline" : "online",
+  }),
   useWorkspaceAgentAvailability: () => "available",
 }));
 vi.mock("@multica/core/hooks/use-file-upload", () => ({
@@ -258,6 +260,20 @@ function setup(
   h.archivedMutate.mockClear();
   return result;
 }
+
+it("keeps caller-bound chat runnable without using fixed runtime presence", () => {
+  const callerAgent: Agent = {
+    ...agentA,
+    runtime_id: "",
+    runtime_bound: false,
+    runtime_binding_mode: "caller",
+    runtime_provider: "codex",
+  };
+  const result = setup("sA", [sA], [callerAgent]);
+
+  expect(result.current.isAgentRuntimeBound).toBe(true);
+  expect(result.current.availability).toBeUndefined();
+});
 
 describe("useChatController project context", () => {
   const project = {

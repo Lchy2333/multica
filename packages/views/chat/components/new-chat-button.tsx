@@ -127,7 +127,7 @@ function AgentPickerItem({
   onSelect: (agent: Agent) => void;
 }) {
   const { t } = useT("chat");
-  const runtimeBound = isAgentRuntimeBound(agent);
+  const runtimeBound = agent.runtime_binding_mode === "caller" || isAgentRuntimeBound(agent);
   return (
     <PickerItem
       selected={isCurrent}
@@ -188,7 +188,7 @@ export function NewChatButton({
               className="text-muted-foreground"
               aria-label={label}
               onClick={() => {
-                if (only && !isAgentRuntimeBound(only)) {
+                if (only && only.runtime_binding_mode !== "caller" && !isAgentRuntimeBound(only)) {
                   toast.error(t(($) => $.input.runtime_required_toast));
                   return;
                 }

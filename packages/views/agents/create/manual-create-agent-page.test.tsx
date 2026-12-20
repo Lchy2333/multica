@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 
 import type { ReactNode } from "react";
-import { cleanup } from "@testing-library/react";
+import { cleanup, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EMPTY_AGENT_DRAFT } from "@multica/core/agents";
+import { configStore } from "@multica/core/config";
+import { CALLER_RUNTIME_BINDING_FLAG } from "@multica/core/feature-flags";
 import { renderWithI18n } from "../../test/i18n";
 import { ManualCreateAgentPage } from "./manual-create-agent-page";
 
@@ -13,6 +15,7 @@ const nav = vi.hoisted(() => ({
   searchParams: new URLSearchParams(),
   push: vi.fn(),
   replace: vi.fn(),
+  submit: vi.fn(),
 }));
 
 vi.mock("@multica/core/api", () => ({ api: {} }));
@@ -45,20 +48,23 @@ vi.mock("./use-create-agent-form", () => ({
   }),
 }));
 vi.mock("./use-create-agent-submit", () => ({
-  useCreateAgentSubmit: () => ({
-    creating: false,
-    nameError: null,
-    formError: null,
-    clearNameError: vi.fn(),
-    create: vi.fn(),
-  }),
+  useCreateAgentSubmit: (options: unknown) => {
+    nav.submit(options);
+    return {
+      creating: false,
+      nameError: null,
+      formError: null,
+      clearNameError: vi.fn(),
+      create: vi.fn(),
+    };
+  },
 }));
 vi.mock("./use-duplicate-draft-seed", () => ({ useDuplicateDraftSeed: () => {} }));
 vi.mock("./use-manual-draft-sync", () => ({
   useManualDraftSync: () => {},
   clearManualDraftForOwner: vi.fn(),
 }));
-vi.mock("./agent-configuration-panel", () => ({ AgentConfigurationPanel: () => null }));
+vi.mock("./agent-configuration-panel", () => ({ AgentConfigurationPanel: ({ runtimeSummary }: { runtimeSummary: ReactNode }) => runtimeSummary }));
 vi.mock("./create-agent-footer", () => ({ CreateAgentFooter: () => null }));
 vi.mock("./create-shell", () => ({
   AgentCreateShell: ({ children }: { children: ReactNode }) => <>{children}</>,
@@ -81,8 +87,13 @@ describe("ManualCreateAgentPage runtime guard", () => {
     nav.pathname = "/acme/agents/new/manual";
     nav.searchParams = new URLSearchParams();
     nav.replace.mockClear();
+    nav.submit.mockClear();
+    configStore.getState().setFeatureFlags();
   });
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    configStore.getState().setFeatureFlags();
+  });
 
   it("sends a visit without a runtime back to step 1", () => {
     mount();
@@ -93,6 +104,18 @@ describe("ManualCreateAgentPage runtime guard", () => {
     nav.searchParams = new URLSearchParams("runtime=rt-1");
     mount();
     expect(nav.replace).not.toHaveBeenCalled();
+  });
+
+  it("configures a caller agent with a provider and no runtime", () => {
+    configStore.getState().setFeatureFlags({ [CALLER_RUNTIME_BINDING_FLAG]: true });
+    nav.searchParams = new URLSearchParams("provider=opencode");
+    mount();
+    expect(nav.replace).not.toHaveBeenCalled();
+    expect(nav.submit).toHaveBeenCalledWith(expect.objectContaining({
+      callerProvider: "opencode",
+      runtimeId: null,
+    }));
+    expect(screen.getByText(/Bind to caller · Opencode/i)).toBeInTheDocument();
   });
 
   // Desktop: creating replaces the tab URL with the done page while this

@@ -276,6 +276,14 @@
     "discard_keep": "Continuer à modifier",
     "discard_confirm": "Abandonner les modifications"
   },
+  "runtime_binding": {
+    "label": "Liaison de l’environnement d’exécution",
+    "fixed": "Liaison fixe",
+    "caller": "Lier à la personne qui lance la tâche",
+    "provider": "Fournisseur",
+    "choose_provider": "Sélectionner un fournisseur",
+    "caller_hint": "Au lancement, Multica sélectionne un environnement en ligne de ce fournisseur appartenant à la personne qui a lancé la tâche."
+  },
   "creation_studio": {
     "title": "Créer un agent",
     "squad_title": "Créer un agent pour ce squad",

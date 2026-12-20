@@ -606,6 +606,8 @@ export interface Agent {
   runtime_id: string;
   /** False exactly when the agent has no runtime. Older backends omit it. */
   runtime_bound?: boolean;
+  runtime_binding_mode?: "fixed" | "caller";
+  runtime_provider?: string;
   /** Privacy-safe coarse liveness for a runtime hidden from the runtime list. */
   runtime_availability?: "online" | "unstable" | "offline";
   name: string;
@@ -789,7 +791,9 @@ export interface CreateAgentRequest {
   instructions?: string;
   conversation_starters?: AgentConversationStarter[];
   avatar_url?: string;
-  runtime_id: string;
+  runtime_id?: string;
+  runtime_binding_mode?: "fixed" | "caller";
+  runtime_provider?: string;
   runtime_config?: Record<string, unknown>;
   custom_env?: Record<string, string>;
   custom_args?: string[];

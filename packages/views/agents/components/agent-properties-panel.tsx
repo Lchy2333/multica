@@ -85,6 +85,8 @@ export function AgentPropertiesPanel({
     changeRuntime,
   } = useExecutionControls({ agent, runtime, runtimes, currentUserId, update });
 
+  const callerBound = agent.runtime_binding_mode === "caller";
+  const harness = callerBound ? agent.runtime_provider : runtime?.provider;
   const appsEnabled = useFeatureEnabled(COMPOSIO_MCP_APPS_FLAG, false) && !qoderRuntime;
   const { byAgent: activityMap } = useWorkspaceActivityMap(wsId);
   const week = summarizeActivityWindow(activityMap.get(agent.id), 7);
@@ -107,7 +109,7 @@ export function AgentPropertiesPanel({
       <ObjectPanelSection title={tl(($) => $.object_page.properties)}>
         <ObjectProperty label={t(($) => $.panel.status)}>
           <Value>
-            <AgentPresenceIndicator detail={presence} hideCounts />
+            {callerBound ? <span className="text-muted-foreground">—</span> : <AgentPresenceIndicator detail={presence} hideCounts />}
           </Value>
         </ObjectProperty>
 
@@ -124,7 +126,10 @@ export function AgentPropertiesPanel({
           </Value>
         </ObjectProperty>
 
-        <ObjectProperty label={t(($) => $.inspector.prop_runtime)}>
+        <ObjectProperty label={t(($) => $.runtime_binding.label)}>
+          <Value>{t(($) => callerBound ? $.runtime_binding.caller : $.runtime_binding.fixed)}</Value>
+        </ObjectProperty>
+        {!callerBound && <ObjectProperty label={t(($) => $.inspector.prop_runtime)}>
           <RuntimePicker
             value={agent.runtime_id}
             runtimes={runtimeOptions}
@@ -133,14 +138,14 @@ export function AgentPropertiesPanel({
             canEdit={canEdit && !qoderRuntime}
             onChange={changeRuntime}
           />
-        </ObjectProperty>
+        </ObjectProperty>}
 
         <ObjectProperty label={tr(($) => $.page.columns.harness)}>
           <Value>
-            {runtime ? (
+            {harness ? (
               <>
-                <ProviderLogo provider={runtime.provider} className="size-3.5 shrink-0" />
-                <span className="truncate">{providerDisplayName(runtime.provider)}</span>
+                <ProviderLogo provider={harness} className="size-3.5 shrink-0" />
+                <span className="truncate">{providerDisplayName(harness)}</span>
               </>
             ) : (
               <span className="text-muted-foreground">—</span>
@@ -150,7 +155,7 @@ export function AgentPropertiesPanel({
 
         {/* A Qoder agent's model lives on its agent in Qoder Cloud Agents; the
             bound agent id is what identifies it here. */}
-        {qoderRuntime ? (
+        {callerBound ? null : qoderRuntime ? (
           <ObjectProperty label={tr(($) => $.qoder.agent)}>
             <Value>
               <span className="truncate font-mono">

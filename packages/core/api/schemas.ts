@@ -133,6 +133,11 @@ import type {
 } from "../types";
 import type { CreateFeedbackResponse } from "../feedback/types";
 
+export const AgentRuntimeBindingSchema = z.object({
+  runtime_binding_mode: z.enum(["fixed", "caller"]).optional().catch(undefined),
+  runtime_provider: z.string().trim().min(1).optional().catch(undefined),
+});
+
 export const PluginConfigFieldSchema = z.object({
   key: z.string(),
   type: z.string().default("string"),

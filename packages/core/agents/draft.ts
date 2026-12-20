@@ -228,13 +228,14 @@ export function buildDuplicateDraft(
 export function buildCreateAgentRequest(options: {
   draft: AgentDraft;
   runtimeId: string;
+  callerProvider?: string;
   /** Provider of `runtimeId`; drafts outlive runtime switches, so fields the target runtime cannot run are dropped here. */
   runtimeProvider?: string;
   /** Creation-source attribution for the `agent_created` analytics event. */
   template?: string;
   duplicateSource?: Agent | null;
 }): CreateAgentRequest {
-  const { runtimeId, runtimeProvider, template, duplicateSource } = options;
+  const { runtimeId, runtimeProvider, callerProvider, template, duplicateSource } = options;
   const qoder = runtimeProvider === QODER_PROVIDER;
   // The Qoder bridge refuses skills and execution overrides, and the form
   // hides them once Qoder is chosen.
@@ -262,11 +263,15 @@ export function buildCreateAgentRequest(options: {
         }
       : {}),
     avatar_url: draft.avatarUrl ?? draft.defaultAvatarUrl,
-    runtime_id: runtimeId,
-    ...(draft.qoderAgentId ? { runtime_config: { qoder_agent_id: draft.qoderAgentId } } : {}),
-    model: draft.model.trim() || undefined,
-    thinking_level: draft.thinkingLevel.trim() || undefined,
-    service_tier: draft.serviceTier.trim() || undefined,
+    ...(callerProvider
+      ? { runtime_binding_mode: "caller" as const, runtime_provider: callerProvider }
+      : {
+          runtime_id: runtimeId,
+          ...(draft.qoderAgentId ? { runtime_config: { qoder_agent_id: draft.qoderAgentId } } : {}),
+          model: draft.model.trim() || undefined,
+          thinking_level: draft.thinkingLevel.trim() || undefined,
+          service_tier: draft.serviceTier.trim() || undefined,
+        }),
     permission_mode:
       draft.permissionScope === "private" ? "private" : "public_to",
     invocation_targets: buildInvocationTargets(draft),
@@ -274,7 +279,7 @@ export function buildCreateAgentRequest(options: {
     template,
   };
   if (duplicateSource) {
-    if (!qoder && duplicateSource.custom_args.length > 0) {
+    if (!callerProvider && !qoder && duplicateSource.custom_args.length > 0) {
       request.custom_args = duplicateSource.custom_args;
     }
     const sourceConcurrency = duplicateSource.max_concurrent_tasks;

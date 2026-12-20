@@ -349,6 +349,7 @@ import { parseWithFallback } from "./schema";
 import { getApiRequestObserver } from "./request-observer";
 import { ApiError, errorCode } from "./errors";
 import {
+  AgentRuntimeBindingSchema,
   RuntimeProfileSchema,
   RuntimeProfileListSchema,
   AgentTaskListSchema,
@@ -2576,16 +2577,33 @@ export class ApiClient {
     await this.fetch(`/api/issues/${issueId}/unsubscribe/undo`, { method: "POST" });
   }
 
+  private normalizeAgentBinding(agent: Agent, endpoint: string): Agent {
+    const binding = parseWithFallback<Pick<Agent, "runtime_binding_mode" | "runtime_provider">>(
+      agent, AgentRuntimeBindingSchema, {}, { endpoint },
+    );
+    return {
+      ...agent,
+      runtime_binding_mode: binding.runtime_binding_mode === "caller" && !binding.runtime_provider ? "fixed" : binding.runtime_binding_mode,
+      runtime_provider: binding.runtime_provider,
+    };
+  }
+
+  private async fetchAgent(path: string, init?: ApiRequestInit): Promise<Agent> {
+    return this.normalizeAgentBinding(await this.fetch<Agent>(path, init), path);
+  }
+
   // Agents
   async listAgents(params?: { workspace_id?: string; include_archived?: boolean }): Promise<Agent[]> {
     const search = new URLSearchParams();
     if (params?.workspace_id) search.set("workspace_id", params.workspace_id);
     if (params?.include_archived) search.set("include_archived", "true");
-    return this.fetch(`/api/agents?${search}`);
+    const path = `/api/agents?${search}`;
+    const agents = await this.fetch<Agent[]>(path);
+    return Array.isArray(agents) ? agents.map((agent) => this.normalizeAgentBinding(agent, "/api/agents")) : [];
   }
 
   async getAgent(id: string): Promise<Agent> {
-    return this.fetch(`/api/agents/${id}`);
+    return this.fetchAgent(`/api/agents/${id}`);
   }
 
   async suggestAgentAvatar(): Promise<string | null> {
@@ -2607,7 +2625,7 @@ export class ApiClient {
 
   async createAgent(data: CreateAgentRequest): Promise<Agent> {
     assertAgentConversationStartersWriteSupported(data);
-    return this.fetch("/api/agents", {
+    return this.fetchAgent("/api/agents", {
       method: "POST",
       body: JSON.stringify(data),
     });
@@ -2723,14 +2741,14 @@ export class ApiClient {
 
   async updateAgent(id: string, data: UpdateAgentRequest): Promise<Agent> {
     assertAgentConversationStartersWriteSupported(data);
-    return this.fetch(`/api/agents/${id}`, {
+    return this.fetchAgent(`/api/agents/${id}`, {
       method: "PUT",
       body: JSON.stringify(data),
     });
   }
 
   async archiveAgent(id: string): Promise<Agent> {
-    return this.fetch(`/api/agents/${id}/archive`, { method: "POST" });
+    return this.fetchAgent(`/api/agents/${id}/archive`, { method: "POST" });
   }
 
   /**
@@ -2774,7 +2792,7 @@ export class ApiClient {
   }
 
   async restoreAgent(id: string): Promise<Agent> {
-    return this.fetch(`/api/agents/${id}/restore`, { method: "POST" });
+    return this.fetchAgent(`/api/agents/${id}/restore`, { method: "POST" });
   }
 
   // Bulk-cancel every active task (queued/dispatched/running) for the agent.

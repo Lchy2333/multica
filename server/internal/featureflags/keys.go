@@ -71,6 +71,7 @@ const (
 )
 
 var frontendPublicFlags = []string{
+	CallerRuntimeBinding,
 	BillingWorkspaceSubscriptions,
 	ComposioMCPApps,
 	PluginsV1,

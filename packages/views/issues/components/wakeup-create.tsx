@@ -676,7 +676,7 @@ function useRunnableAgents(workspaceId: string) {
   return useMemo(
     () =>
       data.filter(
-        (a) => !a.archived_at && isAgentRuntimeBound(a) && canAssignAgentToIssue(a, { userId, role }).allowed,
+        (a) => !a.archived_at && (a.runtime_binding_mode === "caller" || isAgentRuntimeBound(a)) && canAssignAgentToIssue(a, { userId, role }).allowed,
       ),
     [data, userId, role],
   );

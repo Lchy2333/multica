@@ -6,7 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useModalStore } from "@multica/core/modals";
 import { useWorkspacePaths } from "@multica/core/paths";
-import { runtimeDisplayLabel } from "@multica/core/runtimes";
+import { providerDisplayName, runtimeDisplayLabel } from "@multica/core/runtimes";
 import { runtimeListOptions } from "@multica/core/runtimes/queries";
 import {
   agentDetailOptions,
@@ -90,7 +90,11 @@ export function AgentCreatedPage({ agentId }: { agentId: string }) {
                 ? t(($) => $.creation_studio.done.loading)
                 : t(($) => $.creation_studio.done.title, { name })}
             </h2>
-            {runtime ? (
+            {agent?.runtime_binding_mode === "caller" && agent.runtime_provider ? (
+              <p className="mt-1.5 text-body text-muted-foreground">
+                {t(($) => $.runtime_binding.caller)} · {providerDisplayName(agent.runtime_provider)}
+              </p>
+            ) : runtime ? (
               <p className="mt-1.5 text-body text-muted-foreground">
                 {t(($) => $.creation_studio.done.runs_on, {
                   runtime: runtimeDisplayLabel(runtime),
